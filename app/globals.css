@@ -1,3 +1,208 @@
 @import "tailwindcss";
 
 /* 색·글꼴·여백 변수는 태오가 DESIGN.md 기준으로 채워요. */
+
+@theme {
+  --color-bg: #121212;
+  --color-surface: #1a1a1c;
+  --color-surface-2: #222226;
+  --color-line: rgb(255 255 255 / 0.08);
+  --color-ink: #f4f4f5;
+  --color-ink-muted: #a1a1aa;
+  --color-amber: #f5a623;
+  --color-amber-soft: #ffc15a;
+  --color-rec: #f87171; /* 녹음 중 */
+  --color-adult: #dc2626; /* 청소년 관람불가 표시 (흰 글자와 명암비 4.8:1) */
+  --color-ember: #e8590c; /* AI 오브의 깊은 주황 */
+  --color-glow: #ffe2a8; /* AI 오브의 밝은 빛 */
+  --color-lavender: #c4b5fd; /* 추천 연출의 보조색 (잔광 끝자락에만 옅게) */
+
+  /* Google Sans Flex에는 한글이 없어, 한글은 뒤의 Pretendard로 자동 대체된다 */
+  --font-sans: "Google Sans Flex Variable", "Pretendard Variable", Pretendard, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Noto Serif KR", serif;
+  --font-quote: "Cormorant Garamond", Georgia, serif;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* 전역 요소 스타일은 base 레이어에 둔다. 레이어 밖에 두면 모든 유틸리티 클래스를 덮어쓴다. */
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  html,
+  body {
+    height: 100%;
+    background: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    overflow: hidden;
+    /* 한국어는 어절(띄어쓰기 단위)이 중간에서 끊기지 않고 줄이 바뀐다.
+       한 어절이 한 줄보다 길 때만 예외로 break-word가 끊어 준다 */
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-amber);
+    outline-offset: 2px;
+  }
+}
+
+/* 마이크 버튼 펄스: transform/opacity만 사용 (GPU 합성) */
+@keyframes mic-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+.mic-ring {
+  animation: mic-ring 2.2s var(--ease-out-expo) infinite;
+}
+
+.mic-ring[data-delay="1"] {
+  animation-delay: 1.1s;
+}
+
+/* 히어로 배경: 입장 줌(1.06→1) 위에 이어지는 느린 호흡. transform만 사용 */
+@keyframes hero-drift {
+  from {
+    transform: scale(1.04);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+.hero-drift {
+  animation: hero-drift 14s linear forwards;
+}
+
+/* AI 오브: 색 덩어리 세 겹이 서로 다른 속도로 돈다.
+   움직이는 건 transform·opacity뿐이고, 흐림은 겹마다 한 번 그려 둔 그림에 적용돼 매 프레임 다시 계산되지 않는다 */
+@keyframes orb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes orb-breathe {
+  0%,
+  100% {
+    transform: scale(0.96);
+  }
+  50% {
+    transform: scale(1.04);
+  }
+}
+
+@keyframes orb-core {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+
+.orb {
+  position: relative;
+  display: block;
+  width: var(--orb-size);
+  height: var(--orb-size);
+  flex-shrink: 0;
+  transition: transform 0.6s var(--ease-out-expo);
+}
+
+.orb-body {
+  position: absolute;
+  inset: 0;
+  animation: orb-breathe 6s ease-in-out infinite;
+}
+
+.orb-layer {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  /* 흐림은 색 덩어리의 경계가 섞일 만큼만 준다. 크게 주면 번지는 빛처럼 보인다 */
+  filter: blur(calc(var(--orb-size) * 0.025));
+  animation: orb-spin 14s linear infinite;
+}
+
+.orb-layer:nth-child(1) {
+  background:
+    radial-gradient(circle at 30% 30%, var(--color-amber-soft) 0%, transparent 56%),
+    radial-gradient(circle at 72% 74%, var(--color-ember) 0%, transparent 58%);
+}
+
+.orb-layer:nth-child(2) {
+  background:
+    radial-gradient(circle at 70% 26%, var(--color-amber) 0%, transparent 50%),
+    radial-gradient(circle at 28% 76%, var(--color-glow) 0%, transparent 42%);
+  opacity: 0.85;
+  animation-duration: 22s;
+  animation-direction: reverse;
+}
+
+.orb-layer:nth-child(3) {
+  background: radial-gradient(circle at 50% 50%, var(--color-glow) 0%, transparent 40%);
+  animation: orb-core 4s ease-in-out infinite;
+}
+
+.orb[data-state="listening"] {
+  transform: scale(1.08);
+}
+.orb[data-state="thinking"] {
+  transform: scale(0.9);
+}
+
+/* 추천 연출: 썸네일 둘레의 얇은 잔광과, 떠오르는 낱말의 번짐 */
+.fx-ring {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--color-amber-soft) 55%, transparent),
+    0 0 18px 1px color-mix(in srgb, var(--color-amber) 35%, transparent),
+    0 0 36px 2px color-mix(in srgb, var(--color-lavender) 16%, transparent);
+}
+
+.fx-word {
+  text-shadow:
+    0 0 14px color-mix(in srgb, var(--color-amber) 70%, transparent),
+    0 1px 2px rgb(0 0 0 / 0.6);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mic-ring {
+    animation: none;
+    opacity: 0;
+  }
+  .hero-drift {
+    animation: none;
+  }
+  .orb,
+  .orb-body,
+  .orb-layer {
+    animation: none;
+    transition: none;
+  }
+  * {
+    scroll-behavior: auto !important;
+  }
+}
