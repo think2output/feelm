@@ -352,8 +352,14 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
               <div className="flex flex-1 flex-col items-center px-4 pb-6 text-center">
                 {/* Figma 1-1 힘든 마음 안내: 제목은 오브 아래 62px(화면 위에서 274px), 글자는 읽는 중·방향 화면과 같은 줄 간격 */}
                 <h1 className="rise mt-[62px] px-2 font-serif text-xl leading-7">{CRISIS.title}</h1>
-                <p className="rise mx-auto mt-3 max-w-[300px] text-sm leading-5 text-ink-muted" style={{ "--rise-delay": "0.08s" } as React.CSSProperties}>
-                  {CRISIS.body}
+                {/* 웹(1024px~)에서는 문장마다 한 줄로 끊어 두 줄로 보여 주고 글자를 한 단계 키운다. 폰은 300px 안에서 자연스럽게 줄바꿈 */}
+                <p className={`rise mx-auto mt-3 max-w-[300px] text-sm leading-5 text-ink-muted ${w("lg:mt-4 lg:max-w-none lg:text-base lg:leading-7")}`} style={{ "--rise-delay": "0.08s" } as React.CSSProperties}>
+                  {CRISIS.body.split(/(?<=\.) /).map((sentence, i, all) => (
+                    <span key={sentence} className={w("lg:block")}>
+                      {sentence}
+                      {i < all.length - 1 ? " " : ""}
+                    </span>
+                  ))}
                 </p>
 
                 <div className="rise mt-8 flex w-full flex-col items-center gap-3" style={{ "--rise-delay": "0.16s" } as React.CSSProperties}>
