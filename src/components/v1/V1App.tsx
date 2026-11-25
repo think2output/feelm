@@ -349,9 +349,10 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
             )}
 
             {phase === "crisis" && (
-              <div className="flex flex-1 flex-col items-center px-6 pb-6 text-center">
-                <h1 className="rise mt-6 font-serif text-xl leading-8">{CRISIS.title}</h1>
-                <p className="rise mx-auto mt-3 max-w-[300px] text-sm leading-relaxed text-ink-muted" style={{ "--rise-delay": "0.08s" } as React.CSSProperties}>
+              <div className="flex flex-1 flex-col items-center px-4 pb-6 text-center">
+                {/* Figma 1-1 힘든 마음 안내: 제목은 오브 아래 62px(화면 위에서 274px), 글자는 읽는 중·방향 화면과 같은 줄 간격 */}
+                <h1 className="rise mt-[62px] px-2 font-serif text-xl leading-7">{CRISIS.title}</h1>
+                <p className="rise mx-auto mt-3 max-w-[300px] text-sm leading-5 text-ink-muted" style={{ "--rise-delay": "0.08s" } as React.CSSProperties}>
                   {CRISIS.body}
                 </p>
 
@@ -378,7 +379,12 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
                   </p>
                 </div>
 
-                <button type="button" onClick={() => swap(startReading)} className={`${chip(false)} mt-auto w-full justify-center ${w("lg:mt-10")}`}>
+                {/* 이어가기는 눈에 덜 띄는 조용한 칩(Figma: 글자 ink-muted, 테두리 line) */}
+                <button
+                  type="button"
+                  onClick={() => swap(startReading)}
+                  className={`press mt-auto flex min-h-11 w-full cursor-pointer items-center justify-center rounded-full border border-line bg-surface/70 px-4 text-sm text-ink-muted transition-colors duration-200 hover:border-amber/50 hover:text-amber-soft ${w("lg:mt-10")}`}
+                >
                   {CRISIS.next}
                 </button>
               </div>
