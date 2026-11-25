@@ -84,7 +84,8 @@ feelm/
 ├─ public/images/              🖌️  이미지
 ├─ supabase/                   ⚙️  DB 표 정의
 ├─ tests/                      🎨  Playwright 자동 테스트 (7절)
-├─ docs/                       📋  설계 문서, 이 가이드 (docs/marketing/은 📣)
+├─ docs/                       📋  설계 문서 (docs/marketing/은 📣)
+│  └─ guides/dev-guide.md      🤝  이 가이드 (동훈·민주, 이 파일만 바꾸는 작은 PR)
 ├─ package.json                🤝  패키지 목록 (lock 파일과 함께, 따로 PR)
 ├─ .env.example                📋  필요한 키 이름 목록 (값은 비워 둠)
 └─ .env.local                  각자  내 컴퓨터의 비밀 키 (깃에 안 올라감)
