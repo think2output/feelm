@@ -1,0 +1,49 @@
+/**
+ * FEELM Production Brand Color & Design Tokens
+ * Service: FEELM (Feel + Film) — Emotional Cinema Recommendation & Archive
+ * Default Theme: Cinematic Dark Mode (#121212)
+ */
+
+:root {
+  /* Core Brand Palette */
+  --feelm-bg: #121212;
+  --feelm-amber-primary: #F5A623;
+  --feelm-amber-light: #FFC15A;
+  --feelm-off-white: #F4F4F5;
+
+  /* Extended Surface & Elevation Tokens (Dark Mode Default) */
+  --feelm-surface-100: #18181B;
+  --feelm-surface-200: #1F1F23;
+  --feelm-surface-300: #27272C;
+  --feelm-border-subtle: rgba(244, 244, 245, 0.08);
+  --feelm-border-amber: rgba(245, 166, 35, 0.28);
+
+  /* Folded Symbol Multi-Tone Amber Stops (Full-Color Vector Reference) */
+  --feelm-fold-highlight: #FFE08C;
+  --feelm-fold-light: #FFC15A;
+  --feelm-fold-mid: #F5A623;
+  --feelm-fold-deep: #D8821D;
+  --feelm-fold-shadow: #753E10;
+
+  /* Typography & Text Hierarchy */
+  --feelm-text-primary: #F4F4F5;
+  --feelm-text-secondary: rgba(244, 244, 245, 0.68);
+  --feelm-text-muted: rgba(244, 244, 245, 0.42);
+  --feelm-text-accent: #FFC15A;
+
+  /* Ambient Cinema Glow */
+  --feelm-glow-amber: 0 12px 40px -8px rgba(245, 166, 35, 0.28);
+}
+
+/* Monochrome Logo Helper Classes */
+.feelm-logo-amber {
+  color: var(--feelm-amber-primary);
+}
+
+.feelm-logo-white {
+  color: var(--feelm-off-white);
+}
+
+.feelm-logo-light-amber {
+  color: var(--feelm-amber-light);
+}
