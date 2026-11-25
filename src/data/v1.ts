@@ -3,36 +3,121 @@
 
 export const INPUT_MAX = 300;
 
-// 화면 1의 예시 칩 (PRD 예시 그대로). 누르면 입력창에 채워지고 바로 보내진다.
-export const EXAMPLE_CHIPS = ["너무 지쳤어", "기분 최고야", "아무 생각 없고 싶어", "울고 싶어", "가볍게 볼 거"];
+// 화면 1의 예시 칩 (PRD 예시를 ~요체로 바꾼 것). 누르면 입력창에 채워지고 바로 보내진다.
+export const EXAMPLE_CHIPS = ["너무 지쳤어요", "기분 최고예요", "아무 생각 하기 싫어요", "울고 싶어요", "가볍게 볼 거예요"];
 
 export type Emotion = {
   id: string;
-  /** "지금 ○○ 마음이구나"에 들어가는 말 */
-  adjective: string;
+  /** "지금 마음이 ○○"에 들어가는 말 (방향 질문 화면) */
+  feel: string;
+  /** "지금 마음이 ○○ … 영화를 골랐어요"에 들어가는 말 (결과 화면) */
+  seems: string;
   /** 사용자 문장에서 이 감정으로 읽는 단어들 (밑줄을 긋는다) */
   words: string[];
   /** 감정마다 미리 정해 둔 방향 칩 (PRD 화면 1-2) */
   directions: string[];
-  /** "그냥 골라줘"일 때 쓰는 기본 방향 */
+  /** "그냥 골라 주세요"일 때 쓰는 기본 방향 */
   fallback: string;
 };
 
-// 감정 목록은 8개로 확정 예정이다(11/26). 여기서는 PRD에 예시가 있는 두 가지만 넣었다.
+// 방향의 종류. 방향 칩 문구는 감정마다 다르고 앞으로도 바뀌지만, 사용자가 원하는 것은 이 열 가지 중 하나로 묶인다.
+// 표정 아이콘은 문구가 아니라 이 종류에 붙는다(FaceIcon). 새 방향 문구를 넣을 때는 DIRECTION_KIND에 종류만 정해 주면 된다.
+export type DirectionKind =
+  | "cry" // 실컷 울기
+  | "comfort" // 위로받기
+  | "shift" // 기분 전환
+  | "stay" // 이 기분 그대로 있기
+  | "rest" // 아무 생각 없이 쉬기
+  | "energy" // 힘 얻기
+  | "laugh" // 웃기
+  | "thrill" // 짜릿함·몰입
+  | "vent" // 속 풀기
+  | "think"; // 생각·여운
+
+export const DIRECTION_KIND: Record<string, DirectionKind> = {
+  "실컷 울고 싶어요": "cry",
+  "위로받고 싶어요": "comfort",
+  "마음을 가라앉히고 싶어요": "comfort",
+  "기분을 바꾸고 싶어요": "shift",
+  "이 기분 그대로 있고 싶어요": "stay",
+  "아무 생각 없이 쉬고 싶어요": "rest",
+  "힘을 얻고 싶어요": "energy",
+  "웃고 싶어요": "laugh",
+  "다른 데 푹 빠지고 싶어요": "thrill",
+  "더 두근거리고 싶어요": "thrill",
+  "신나게 즐기고 싶어요": "thrill",
+  "속 시원해지고 싶어요": "vent",
+  "여운을 느끼고 싶어요": "think",
+};
+
+// 감정 8개와 감정별 방향 칩 초안(2026-11-25, 태오). 확정은 11/26에 우현과 한다.
+// 같은 뜻의 방향은 감정이 달라도 같은 문구를 쓴다(GA에서 방향별로 합쳐 세고, 표정 아이콘도 그대로 맞는다).
+// 한 감정 안에서는 표정이 겹치지 않는다. fallback은 "그냥 골라 주세요"일 때 쓰는 기본 방향이다.
+// 방향 문구는 "~고 싶어요"로 끝낸다. 결과 화면이 이 끝을 "~기 좋은 영화"로 바꿔서 말을 건다.
 export const EMOTIONS: Emotion[] = [
   {
     id: "sad",
-    adjective: "슬픈",
+    feel: "슬프군요",
+    seems: "슬퍼 보여서",
     words: ["울고 싶", "슬프", "슬퍼", "눈물", "우울"],
-    directions: ["실컷 울고 싶어", "위로받고 싶어", "기분을 바꾸고 싶어", "이 기분 그대로 있고 싶어"],
-    fallback: "위로받고 싶어",
+    directions: ["실컷 울고 싶어요", "위로받고 싶어요", "기분을 바꾸고 싶어요", "이 기분 그대로 있고 싶어요"],
+    fallback: "위로받고 싶어요",
   },
   {
     id: "tired",
-    adjective: "지친",
+    feel: "지쳐 있군요",
+    seems: "지쳐 보여서",
     words: ["지쳤", "지친", "지쳐", "피곤", "힘들", "혼나"],
-    directions: ["아무 생각 없이 쉬고 싶어", "힘을 얻고 싶어", "웃고 싶어"],
-    fallback: "아무 생각 없이 쉬고 싶어",
+    directions: ["아무 생각 없이 쉬고 싶어요", "힘을 얻고 싶어요", "웃고 싶어요"],
+    fallback: "아무 생각 없이 쉬고 싶어요",
+  },
+  {
+    id: "anxious",
+    feel: "불안하군요",
+    seems: "불안해 보여서",
+    words: ["불안", "걱정", "초조", "떨려", "무서"],
+    directions: ["마음을 가라앉히고 싶어요", "다른 데 푹 빠지고 싶어요", "힘을 얻고 싶어요"],
+    fallback: "마음을 가라앉히고 싶어요",
+  },
+  {
+    id: "angry",
+    feel: "화가 나 있군요",
+    seems: "화가 나 보여서",
+    words: ["화나", "화났", "화가 나", "짜증", "열받"],
+    directions: ["속 시원해지고 싶어요", "웃고 싶어요", "마음을 가라앉히고 싶어요"],
+    fallback: "속 시원해지고 싶어요",
+  },
+  {
+    id: "lonely",
+    feel: "외롭군요",
+    seems: "외로워 보여서",
+    words: ["외로", "외롭", "쓸쓸", "혼자"],
+    directions: ["위로받고 싶어요", "실컷 울고 싶어요", "웃고 싶어요", "이 기분 그대로 있고 싶어요"],
+    fallback: "위로받고 싶어요",
+  },
+  {
+    id: "listless",
+    feel: "축 처져 있군요",
+    seems: "기운이 없어 보여서",
+    words: ["무기력", "의욕", "귀찮", "기운이 없", "하기 싫"],
+    directions: ["아무 생각 없이 쉬고 싶어요", "힘을 얻고 싶어요", "다른 데 푹 빠지고 싶어요"],
+    fallback: "아무 생각 없이 쉬고 싶어요",
+  },
+  {
+    id: "excited",
+    feel: "설레는군요",
+    seems: "설레 보여서",
+    words: ["설레", "설렘", "두근"],
+    directions: ["이 기분 그대로 있고 싶어요", "더 두근거리고 싶어요", "웃고 싶어요"],
+    fallback: "이 기분 그대로 있고 싶어요",
+  },
+  {
+    id: "happy",
+    feel: "기쁘군요",
+    seems: "기뻐 보여서",
+    words: ["최고", "기분 좋", "신나", "행복", "기뻐", "기쁘"],
+    directions: ["신나게 즐기고 싶어요", "웃고 싶어요", "여운을 느끼고 싶어요"],
+    fallback: "신나게 즐기고 싶어요",
   },
 ];
 
@@ -41,9 +126,22 @@ export function readEmotion(text: string): { emotion: Emotion; keywords: string[
   const emotion = EMOTIONS.find((e) => e.words.some((w) => text.includes(w))) ?? EMOTIONS[1];
   const keywords = emotion.words.filter((w) => text.includes(w));
   // 문장에 방향이 드러나 있으면 그 칩을 미리 강조한다
-  const guess = text.includes("울고 싶") ? "실컷 울고 싶어" : text.includes("아무 생각") ? "아무 생각 없이 쉬고 싶어" : null;
+  const guess = text.includes("울고 싶") ? "실컷 울고 싶어요" : text.includes("아무 생각") ? "아무 생각 없이 쉬고 싶어요" : null;
   return { emotion, keywords, guess };
 }
+
+// 볼 수 있는 곳에 쓰는 OTT. 로고는 모두 밝은 바탕용이라 흰 칩 위에 올린다.
+// 어떤 영화가 어디에 있는지는 화면 구성을 보여 주기 위한 예시다 (실제 제공 여부는 확인하지 않았다).
+export const OTTS = {
+  netflix: { name: "넷플릭스", logo: "/images/ott/netflix.svg" },
+  tving: { name: "티빙", logo: "/images/ott/tving.svg" },
+  watcha: { name: "왓챠", logo: "/images/ott/watcha.svg" },
+  disney: { name: "디즈니+", logo: "/images/ott/disney-plus.svg" },
+  apple: { name: "Apple TV+", logo: "/images/ott/apple-tv-plus.svg" },
+  coupang: { name: "쿠팡플레이", logo: "/images/ott/coupang-play.png" },
+} as const;
+
+export type OttId = keyof typeof OTTS;
 
 export type Candidate = {
   id: string;
@@ -61,8 +159,12 @@ export type Candidate = {
   /** 이 영화를 뺐을 때 쓰는 이유 (과정 연출의 카드 아래, 결과의 '고민했던 후보') */
   skipReason: string;
   overview: string;
-  rating: { votes: string; score: string };
-  review: string;
+  /** 평가 수가 적으면(100명 미만) 평점을 숨긴다. 그때는 비워 둔다 */
+  rating?: { votes: string; score: string };
+  /** 리뷰가 없으면 비워 두고, 화면에서는 칸을 숨긴다 */
+  review?: string;
+  /** 볼 수 있는 OTT(구독형). 앞에 있는 것이 먼저 보인다 */
+  otts: OttId[];
 };
 
 // 순위 순서. 맨 앞이 1순위다.
@@ -77,11 +179,12 @@ export const CANDIDATES: Candidate[] = [
     cover: "/images/drafts/cover-little-forest.png",
     tint: "52 66 37",
     linkBg: "rgb(18 23 13 / 0.45)",
-    pickReason: "큰 사건 없이 밥 짓고 계절이 바뀌는 걸 보기만 하면 돼서, 머리를 비우고 쉬기 좋아.",
-    skipReason: "조용히 쉬기엔 좋지만, 오늘은 조금 더 기운이 나는 쪽을 골랐어.",
+    pickReason: "큰 사건 없이 밥 짓고 계절이 바뀌는 걸 보기만 하면 돼서 머리를 비우고 쉬기 좋아요.",
+    skipReason: "조용히 쉬기엔 좋지만, 오늘은 조금 더 기운이 나는 쪽을 골랐어요.",
     overview: "뭐 하나 뜻대로 되지 않던 혜원은 도시를 떠나 고향 집으로 돌아온다. 직접 키운 작물로 한 끼 한 끼를 지어 먹으며 사계절을 보낸다.",
     rating: { votes: "1.2만", score: "7.8" },
     review: "아무 일도 일어나지 않는데, 보고 나면 이상하게 배가 고프고 마음이 편해져요.",
+    otts: ["netflix", "tving", "watcha"],
   },
   {
     id: "inside-out",
@@ -93,11 +196,12 @@ export const CANDIDATES: Candidate[] = [
     cover: "/images/drafts/cover-inside-out.png",
     tint: "35 24 85",
     linkBg: "rgb(12 8 30 / 0.45)",
-    pickReason: "지친 마음도 괜찮다고 다정하게 말해 주는 영화라서 골랐어.",
-    skipReason: "좋은 영화지만, 지금은 내 감정을 들여다볼 힘도 없어 보여서 뺐어.",
+    pickReason: "지친 마음도 괜찮다고 다정하게 말해 주는 영화라서 골랐어요.",
+    skipReason: "좋은 영화지만, 지금은 감정을 들여다볼 힘도 없어 보여서 뺐어요.",
     overview: "열한 살 라일리의 머릿속 감정 본부에서 기쁨과 슬픔이 길을 잃고, 다시 돌아가기 위한 여정을 떠난다.",
     rating: { votes: "2.1만", score: "7.9" },
     review: "슬픔이 왜 필요한지 알려 주는, 어른에게 더 와닿는 애니메이션이에요.",
+    otts: ["disney"],
   },
   {
     id: "dont-look-up",
@@ -109,11 +213,12 @@ export const CANDIDATES: Candidate[] = [
     cover: "/images/drafts/cover-dont-look-up.png",
     tint: "83 59 39",
     linkBg: "rgb(29 21 14 / 0.45)",
-    pickReason: "답답한 하루를 시원하게 비틀어 주는 영화라서 골랐어.",
-    skipReason: "웃기긴 한데 2시간이 넘고, 보고 나면 더 피곤해질 것 같아서 뺐어.",
+    pickReason: "답답한 하루를 시원하게 비틀어 주는 영화라서 골랐어요.",
+    skipReason: "웃기긴 한데 2시간이 넘고, 보고 나면 더 피곤해질 것 같아서 뺐어요.",
     overview: "지구로 날아오는 혜성을 발견한 두 천문학자가 세상에 알리려 하지만, 아무도 진지하게 듣지 않는다.",
     rating: { votes: "8.6천", score: "7.1" },
     review: "웃다가 문득 서늘해지는 블랙 코미디예요.",
+    otts: ["netflix"],
   },
   {
     id: "eternal-sunshine",
@@ -125,11 +230,12 @@ export const CANDIDATES: Candidate[] = [
     cover: "/images/drafts/poster-eternal-sunshine.png",
     tint: "18 58 66",
     linkBg: "rgb(6 20 23 / 0.45)",
-    pickReason: "복잡한 마음을 억지로 정리하지 않아도 된다고 알려 줘서 골랐어.",
-    skipReason: "생각이 많아지는 영화라, 쉬고 싶은 오늘은 아껴 뒀어.",
+    pickReason: "복잡한 마음을 억지로 정리하지 않아도 된다고 알려 줘서 골랐어요.",
+    skipReason: "생각이 많아지는 영화라, 쉬고 싶은 오늘은 아껴 뒀어요.",
     overview: "헤어진 연인의 기억을 지우기로 한 조엘은, 기억이 사라져 갈수록 그 사랑을 놓고 싶지 않다는 걸 깨닫는다.",
     rating: { votes: "1.5만", score: "8.1" },
     review: "볼 때마다 다른 장면에서 마음이 멈추는 영화예요.",
+    otts: ["watcha", "tving"],
   },
   {
     id: "hachi",
@@ -141,15 +247,12 @@ export const CANDIDATES: Candidate[] = [
     cover: "/images/drafts/cover-hachi.png",
     tint: "23 47 58",
     linkBg: "rgb(8 16 20 / 0.45)",
-    pickReason: "말없이 곁에 있어 주는 마음이 위로가 될 것 같아서 골랐어.",
-    skipReason: "펑펑 울게 될 영화라, 오늘은 쉬는 쪽으로 가려고 뺐어.",
+    pickReason: "말없이 곁에 있어 주는 마음이 위로가 될 것 같아서 골랐어요.",
+    skipReason: "펑펑 울게 될 영화라, 오늘은 쉬는 쪽으로 가려고 뺐어요.",
     overview: "기차역에서 우연히 만난 강아지 하치와 교수 파커. 하치는 매일 같은 시간, 같은 자리에서 그를 기다린다.",
     rating: { votes: "7.4천", score: "8.0" },
     review: "알면서도 매번 우는 영화. 휴지는 꼭 옆에 두세요.",
+    otts: ["netflix", "coupang"],
   },
 ];
 
-// "보러 가기"가 바로 넘어가는 OTT. 예시로 모두 넷플릭스라고 가정했다 (실제 제공 여부는 확인하지 않았다)
-export const WATCH_ON = "넷플릭스";
-
-export const AFTER_MOODS = ["훨씬 나아졌어", "조금 나아졌어", "그대로야", "오히려 별로야", "안 봤어"];

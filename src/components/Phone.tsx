@@ -63,7 +63,7 @@ export default function Phone({ children, onHome, backdrop }: Props) {
         </nav>
 
         <Link
-          href="/"
+          href="/drafts"
           className="absolute left-1/2 top-1 z-20 -translate-x-1/2 rounded-full px-2 text-[11px] text-ink-muted/70 underline-offset-2 hover:text-ink hover:underline"
         >
           시안 목록

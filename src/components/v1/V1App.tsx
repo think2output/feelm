@@ -1,0 +1,334 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { ArrowRight } from "lucide-react";
+import Orb, { type OrbState } from "@/components/Orb";
+import BottomNav, { SideNav, type Tab } from "@/components/v1/BottomNav";
+import Picking from "@/components/v1/Picking";
+import Ranking from "@/components/v1/Ranking";
+import Result from "@/components/v1/Result";
+import ProfileView from "@/components/theme/ProfileView";
+import SavedView from "@/components/theme/SavedView";
+import ThemeView from "@/components/theme/ThemeView";
+import FaceIcon from "@/components/v1/FaceIcon";
+import { useSaved } from "@/lib/useSaved";
+import { CANDIDATES, DIRECTION_KIND, EXAMPLE_CHIPS, INPUT_MAX, readEmotion } from "@/data/v1";
+
+// input 입력 → reading 읽는 중 → direction 방향 한 번 묻기 → picking 고르는 과정 → result 결과(1편)
+// "보고 나니 어때요?" 후기 화면은 팀과 다시 정하기로 해서 뺐다(2026-11-25)
+type Phase = "input" | "reading" | "direction" | "picking" | "result";
+
+const READING_MS = 1500;
+const LEAVE_MS = 150; // 화면이 바뀔 때 나가는 내용이 흐려지는 시간
+const LINEUP = 5; // 과정 연출에서 지나가는 카드 수(마지막 1장이 추천)
+
+const chip = (on: boolean) =>
+  `flex min-h-11 shrink-0 cursor-pointer items-center rounded-full border px-3.5 text-sm press ${
+    on ? "border-amber bg-amber/10 text-amber-soft" : "border-white/15 bg-surface/70 text-ink hover:border-amber/50 hover:text-amber-soft"
+  }`;
+
+// PRD v1 흐름 시안. 폰 틀(/v1)과 웹(/v1/web)이 이 컴포넌트 하나를 같이 쓴다.
+// web이면 1024px부터 왼쪽 메뉴가 있는 넓은 배치가 되고, 그보다 좁으면 폰 배치 그대로다.
+// PRD v1 흐름 시안. 시안 A(가운데 오브)에서 출발했고, 추천은 딱 1편이다.
+// 예시 데이터로 화면 흐름만 보여 준다: 무엇을 입력해도 같은 후보에서 고르고, 서버·AI·GA와 연결하지 않았다.
+export default function V1App({ web = false }: { web?: boolean }) {
+  // 웹 배치에서만 붙는 클래스. 모두 lg: 로 시작해서 좁은 화면에서는 폰 배치가 그대로 남는다
+  const w = (classes: string) => (web ? classes : "");
+  const [tab, setTab] = useState<Tab>("home");
+  const { saved, hydrated, isSaved, toggleSave } = useSaved();
+  const [phase, setPhase] = useState<Phase>("input");
+  const [draft, setDraft] = useState("");
+  const [said, setSaid] = useState("");
+  const [direction, setDirection] = useState("");
+  const [shown, setShown] = useState<string[]>([]); // 이번 방문에서 이미 추천한 영화
+  const [pickId, setPickId] = useState(CANDIDATES[0].id);
+  const timer = useRef<number | undefined>(undefined);
+  const [leaving, setLeaving] = useState(false);
+  const leaveTimer = useRef<number | undefined>(undefined);
+
+  useEffect(
+    () => () => {
+      window.clearTimeout(timer.current);
+      window.clearTimeout(leaveTimer.current);
+    },
+    [],
+  );
+
+  // 화면을 바꿀 때: 지금 내용이 먼저 흐려지고(LEAVE_MS), 그다음 새 내용이 나타난다. 오브는 이 바깥에 있어서 끊기지 않고 이어진다
+  const swap = (next: () => void) => {
+    setLeaving(true);
+    window.clearTimeout(leaveTimer.current);
+    leaveTimer.current = window.setTimeout(() => {
+      next();
+      setLeaving(false);
+    }, LEAVE_MS);
+  };
+
+  const read = useMemo(() => readEmotion(said), [said]);
+  const pick = CANDIDATES.find((c) => c.id === pickId) ?? CANDIDATES[0];
+  // 지나가는 카드: 고른 영화를 뺀 나머지에서 앞의 넉 장 → 마지막에 고른 한 장
+  const lineup = useMemo(() => [...CANDIDATES.filter((c) => c.id !== pickId).slice(0, LINEUP - 1), pick], [pickId, pick]);
+  const considered = lineup.slice(0, 3);
+
+  const send = (text: string) => {
+    const value = text.trim().slice(0, INPUT_MAX);
+    if (!value) return;
+    swap(() => {
+      setSaid(value);
+      setDraft("");
+      setShown([]);
+      setPickId(CANDIDATES[0].id);
+      setPhase("reading");
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setPhase("direction"), READING_MS);
+    });
+  };
+
+  const choose = (dir: string) => {
+    swap(() => {
+      setDirection(dir);
+      setPhase("picking");
+    });
+  };
+
+  // 고르는 과정 → 결과: 확정된 카드가 결과 화면의 카드 자리로 옮겨 간다(View Transitions).
+  // 지원하지 않는 브라우저와 움직임 줄이기 설정에서는 바로 바뀐다
+  const toResult = useCallback(() => {
+    const show = () => {
+      setShown((s) => (s.includes(pickId) ? s : [...s, pickId]));
+      setPhase("result");
+    };
+    const doc = document as Document & { startViewTransition?: (update: () => void) => unknown };
+    if (!doc.startViewTransition || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return show();
+    doc.startViewTransition(() => flushSync(show));
+  }, [pickId]);
+
+  // 다시 추천받기: 같은 감정·같은 방향으로, 이미 보여 준 영화는 빼고 다시 고른다 (방향은 다시 묻지 않는다)
+  const retry = () => {
+    const next = CANDIDATES.find((c) => !shown.includes(c.id) && c.id !== pickId) ?? CANDIDATES[0];
+    swap(() => {
+      setPickId(next.id);
+      setPhase("picking");
+    });
+  };
+
+  const reset = () => {
+    const clear = () => {
+      window.clearTimeout(timer.current);
+      setPhase("input");
+      setSaid("");
+      setDirection("");
+    };
+    // 다른 탭에서 로고를 누르면 바로 홈으로 간다. 홈 안에서는 내용이 흐려진 뒤 처음 화면이 나온다
+    if (tab !== "home") {
+      setTab("home");
+      clear();
+    } else swap(clear);
+  };
+
+  const big = phase === "input" || phase === "reading" || phase === "direction";
+  const orbState: OrbState = phase === "reading" || phase === "picking" ? "thinking" : phase === "direction" ? "speaking" : "idle";
+
+  return (
+    <div className={`grid min-h-dvh grid-cols-[minmax(0,1fr)] place-items-center bg-surface sm:py-6 ${w("lg:py-0")}`}>
+      <div className={`relative flex h-dvh w-full min-w-0 flex-col overflow-clip bg-bg sm:h-[844px] sm:max-h-[calc(100dvh-48px)] sm:w-[390px] sm:rounded-3xl sm:ring-1 sm:ring-line ${w("lg:h-dvh lg:max-h-none lg:w-full lg:flex-row lg:rounded-none lg:ring-0")}`}>
+        {web && <SideNav tab={tab} onTab={setTab} savedDot={saved.length > 0} onLogo={reset} />}
+
+        {/* 화면 본문 칸. 폰에서는 틀 전체이고, 웹에서는 왼쪽 메뉴의 오른쪽이다. 빛 번짐과 헤더는 이 칸을 기준으로 놓인다 */}
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-clip">
+        {/* 오브 뒤의 빛 번짐. 스크롤 영역(main) 안에 두면 헤더 경계에서 잘리므로 틀 바로 아래에 두고, 오브 중심을 따라 같은 시간·곡선으로 움직인다.
+            blur 필터 대신 방사형 그라데이션을 써서 가장자리가 네모로 끊기지 않는다 */}
+        {tab === "home" && phase !== "result" && (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute left-1/2 size-[440px] rounded-full bg-[radial-gradient(closest-side,color-mix(in_srgb,var(--color-ember)_20%,transparent)_0%,color-mix(in_srgb,var(--color-ember)_9%,transparent)_45%,transparent_100%)] transition-[top,transform] duration-700 ease-out-expo motion-reduce:transition-none"
+            style={{ top: 68 + (big ? (phase === "input" ? 36 : 12) + 66 : 24), transform: `translate(-50%, -50%) scale(${big ? 1 : 0.5})` }}
+          />
+        )}
+
+        {/* 헤더는 바탕 없이 화면 위에 떠 있다. 자리를 따로 차지하지 않아서 내용이 헤더 경계에서 끊겨 보이지 않는다 */}
+        <header className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex h-[68px] items-center gap-3 px-4 ${w("lg:hidden")}`}>
+          {/* 로고는 심벌만 쓴다(옆의 글자 없음). 누르면 처음 화면으로 돌아간다 */}
+          <button type="button" onClick={reset} aria-label="FEELM 처음으로" className="pointer-events-auto grid size-11 cursor-pointer place-items-center rounded-xl">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo/feelm-symbol.svg" width={180} height={230} alt="" draggable={false} className="h-8 w-auto" />
+          </button>
+        </header>
+
+        {/* 헤더 높이만큼 위 여백을 두고 화면 맨 위부터 차지한다. 스크롤해 올라간 내용은 로고 아래에서 선으로 잘리지 않고 서서히 사라진다 */}
+        <main className={`no-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-clip pt-[68px] [mask-image:linear-gradient(to_bottom,transparent_0,transparent_16px,black_68px)] ${w("lg:[mask-image:none]")}`}>
+          {tab === "rank" && (
+            <div className={`flex flex-1 flex-col ${w("lg:mx-auto lg:w-full lg:max-w-[720px]")}`}>
+              <Ranking wide={web} />
+            </div>
+          )}
+
+          {/* 찜 · 테마 · 내 정보는 같은 찜 목록(useSaved, 이 브라우저에만 저장)을 본다. 테마에서 하트를 누르면 찜 탭과 내 정보의 개수에 바로 반영된다 */}
+          {tab === "saved" && (
+            <div className={`px-4 pb-6 pt-2 ${w("lg:mx-auto lg:w-full lg:max-w-[960px] lg:px-8")}`}>
+              <SavedView hydrated={hydrated} saved={saved} onToggleSave={toggleSave} onBrowse={() => setTab("theme")} />
+            </div>
+          )}
+
+          {tab === "theme" && (
+            <div className={`px-4 pb-6 pt-2 ${w("lg:mx-auto lg:w-full lg:max-w-[960px] lg:px-8")}`}>
+              <ThemeView sample isSaved={isSaved} onToggleSave={toggleSave} />
+            </div>
+          )}
+
+          {tab === "me" && (
+            <div className={`px-4 pb-6 pt-2 ${w("lg:mx-auto lg:w-full lg:max-w-[560px]")}`}>
+              <ProfileView savedCount={saved.length} onNavigate={setTab} />
+            </div>
+          )}
+
+          {tab === "home" && (
+            <>
+            {/* 오브: 한 개를 계속 쓰고 크기·자리만 바꿔서, 화면이 바뀌어도 끊기지 않고 이어진다 */}
+            {phase !== "result" && (
+              <div
+                className="relative mx-auto w-40 shrink-0 transition-[height,margin] duration-700 ease-out-expo motion-reduce:transition-none"
+                style={{ height: big ? 132 : 48, marginTop: big ? (phase === "input" ? 36 : 12) : 0 }}
+              >
+                <div className="absolute left-1/2 top-1/2 transition-transform duration-700 ease-out-expo motion-reduce:transition-none" style={{ transform: `translate(-50%, -50%) scale(${big ? 1 : 0.34})` }}>
+                  <Orb size={112} state={orbState} />
+                </div>
+              </div>
+            )}
+
+            {/* 단계마다 바뀌는 내용. 화면이 바뀔 때 먼저 흐려졌다가 새 내용으로 돌아온다 */}
+            <div className={`flex shrink-0 grow flex-col transition-opacity ease-out motion-reduce:transition-none ${w(phase === "result" ? "lg:mx-auto lg:w-full lg:max-w-[880px]" : "lg:mx-auto lg:w-full lg:max-w-[560px]")}`} style={{ opacity: leaving ? 0 : 1, transitionDuration: `${LEAVE_MS}ms` }}>
+            {phase === "input" && (
+              <>
+                <h1 className="mt-4 whitespace-pre-line px-8 text-center font-serif text-xl leading-7">{"오늘 어떤 하루였어요?\n딱 한 편만 골라 드릴게요."}</h1>
+                <p className="mx-auto mt-3 max-w-[300px] px-2 text-center text-sm leading-5 text-ink-muted">지금 마음을 한 줄로 적거나, 아래에서 골라 주세요.</p>
+
+                <ul aria-label="예시" className="mt-6 flex flex-wrap justify-center gap-2 px-4">
+                  {EXAMPLE_CHIPS.map((label) => (
+                    <li key={label}>
+                      <button type="button" onClick={() => send(label)} className={chip(false)}>
+                        {label}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className={`mt-auto flex flex-col gap-3 px-4 pb-5 pt-6 ${w("lg:mt-4")}`}>
+                  <form
+                    className="relative"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      send(draft);
+                    }}
+                  >
+                    <label>
+                      <span className="sr-only">지금 마음을 한 줄로 적어 주세요</span>
+                      <input
+                        value={draft}
+                        onChange={(e) => setDraft(e.target.value)}
+                        maxLength={INPUT_MAX}
+                        placeholder="예) 오늘 회사에서 혼나서 너무 지쳤어요"
+                        className="h-14 w-full rounded-full border border-white/25 bg-surface/80 pl-6 pr-14 text-base text-ink backdrop-blur-md transition-colors duration-300 placeholder:text-ink-muted focus:border-amber/60"
+                      />
+                    </label>
+                    <button
+                      type="submit"
+                      aria-label="보내기"
+                      disabled={!draft.trim()}
+                      className="press absolute right-1.5 top-1/2 grid size-11 -translate-y-1/2 cursor-pointer place-items-center rounded-full bg-amber text-black transition-[background-color,opacity] duration-200 hover:bg-amber-soft disabled:cursor-default disabled:bg-transparent disabled:text-ink-muted"
+                    >
+                      <ArrowRight size={18} aria-hidden />
+                    </button>
+                  </form>
+                  <p className="text-center text-[11px] leading-relaxed text-ink-muted">입력한 문장은 추천을 위해 AI(OpenAI)로 보내지고, 우리 서버에는 저장하지 않아요.</p>
+                </div>
+              </>
+            )}
+
+            {(phase === "reading" || phase === "direction") && (
+              <div className="flex flex-1 flex-col px-4 pb-6">
+                {/* 사용자가 한 말. 읽은 감정 단어에는 밑줄을 긋는다 */}
+                <p className="mx-auto mt-4 max-w-[320px] text-center text-base leading-relaxed text-ink-muted">
+                  “<Underlined text={said} words={phase === "direction" ? read.keywords : []} />”
+                </p>
+
+                {phase === "reading" ? (
+                  <p role="status" className="mt-5 text-center font-serif text-lg leading-7">
+                    이야기를 다시 읽고 있어요…
+                  </p>
+                ) : (
+                  <>
+                    <div className="rise mt-5 text-center">
+                      <p className="font-serif text-xl leading-8">
+                        지금 마음이 <span className="text-amber-soft">{read.emotion.feel}</span>
+                      </p>
+                      <p id="dir-q" className="mt-1 text-sm text-ink-muted">
+                        지금은 어떤 영화가 필요하세요?
+                      </p>
+                    </div>
+
+                    <ul aria-labelledby="dir-q" className="mt-6 flex flex-col items-stretch gap-2">
+                      {read.emotion.directions.map((dir, i) => (
+                        <li key={dir} className="rise" style={{ "--rise-delay": `${0.08 + i * 0.06}s` } as React.CSSProperties}>
+                          {/* AI가 문장에서 짐작한 방향은 미리 강조해 둔다. 맞아도 한 번은 묻는다 */}
+                          {/* 왼쪽 표정은 방향의 종류를 한눈에 알려 준다. 종류가 정해지지 않은 문구는 표정 없이 글만 나온다 */}
+                          <button type="button" onClick={() => choose(dir)} className={`${chip(read.guess === dir)} relative w-full justify-center px-12`}>
+                            {DIRECTION_KIND[dir] && <FaceIcon kind={DIRECTION_KIND[dir]} className="absolute left-4 top-1/2 -translate-y-1/2" />}
+                            {dir}
+                          </button>
+                        </li>
+                      ))}
+                      <li className="rise" style={{ "--rise-delay": `${0.08 + read.emotion.directions.length * 0.06}s` } as React.CSSProperties}>
+                        <button type="button" onClick={() => choose(read.guess ?? read.emotion.fallback)} className="flex min-h-11 w-full cursor-pointer items-center justify-center rounded-full text-sm text-ink-muted transition-colors duration-200 hover:text-ink">
+                          그냥 골라 주세요
+                        </button>
+                      </li>
+                    </ul>
+
+                    <button type="button" onClick={reset} className={`mx-auto mt-auto min-h-11 cursor-pointer px-3 text-xs text-ink-muted underline underline-offset-4 hover:text-ink ${w("lg:mt-6")}`}>
+                      이 감정이 아니에요
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+
+            {phase === "picking" && <Picking key={pickId} lineup={lineup} onDone={toResult} />}
+
+            {phase === "result" && (
+              <Result key={pickId} wide={web} movie={pick} considered={considered} direction={direction} seems={read.emotion.seems} onRetry={retry} />
+            )}
+            </div>
+            </>
+          )}
+        </main>
+
+        {!(tab === "home" && phase === "picking") && (
+          <div className={`shrink-0 ${w("lg:hidden")}`}>
+            <BottomNav tab={tab} onTab={setTab} savedDot={saved.length > 0} />
+          </div>
+        )}
+        </div>
+
+        <Link href="/drafts" className="absolute left-1/2 top-1 z-20 -translate-x-1/2 rounded-full px-2 text-[11px] text-ink-muted/70 underline-offset-2 hover:text-ink hover:underline">
+          시안 목록
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+// 문장에서 읽은 감정 단어에만 밑줄을 긋는다. 문장에 실제로 있는 단어만 받는다.
+function Underlined({ text, words }: { text: string; words: string[] }) {
+  const hit = words.map((w) => ({ w, at: text.indexOf(w) })).filter((x) => x.at >= 0).sort((a, b) => a.at - b.at)[0];
+  if (!hit) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, hit.at)}
+      <span className="text-ink underline decoration-amber decoration-2 underline-offset-4">{text.slice(hit.at, hit.at + hit.w.length)}</span>
+      {text.slice(hit.at + hit.w.length)}
+    </>
+  );
+}

@@ -1,0 +1,15 @@
+/* 테마별 영화 카드 등장 (1차 MovieCard의 motion 연출을 CSS로 옮김). globals.css를 건드리지 않으려고 따로 둔다 */
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+.cardIn {
+  animation: card-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cardIn {
+    animation: none;
+  }
+}

@@ -15,7 +15,7 @@ export default function OrbPreview() {
   return (
     <main className="mx-auto flex min-h-dvh max-w-5xl flex-col gap-10 px-6 py-10">
       <div>
-        <Link href="/" className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline">
+        <Link href="/drafts" className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline">
           ← 시안 목록
         </Link>
         <h1 className="mt-3 font-serif text-2xl font-semibold">오브 상태 확인</h1>

@@ -280,3 +280,62 @@
     opacity: 0;
   }
 }
+
+/* 볼 수 있는 곳: 결과가 뜬 뒤 버튼 줄이 한 번 왼쪽으로 밀렸다 돌아와, 옆으로 밀 수 있다는 걸 알린다.
+   스크롤 위치를 건드리면 스냅이 되돌려 버려서, 버튼 자체를 transform으로 움직인다 */
+@keyframes v1-nudge {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  45% {
+    transform: translateX(-28px);
+  }
+}
+
+.v1-nudge {
+  animation: v1-nudge 0.9s ease-in-out 1.2s 1 both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v1-nudge {
+    animation: none;
+  }
+}
+
+/* 웹 배치에서는 볼 수 있는 곳이 한꺼번에 다 보여서 밀림 단서가 필요 없다 */
+@media (min-width: 1024px) {
+  .v1-nudge-off-lg {
+    animation: none;
+  }
+}
+
+/* ---------- v1 시안: 화면 사이의 이음매 ---------- */
+
+/* 누르는 반응: 누르는 곳은 모두 같은 크기·같은 시간으로 살짝 눌린다.
+   transform이 아니라 scale 속성을 써서, transform으로 움직이는 요소(보러 가기 줄의 밀림 등)와 부딪히지 않는다 */
+.press {
+  transition-property: color, background-color, border-color, opacity, scale;
+  transition-duration: 160ms;
+  transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+}
+.press:active {
+  scale: 0.97;
+}
+
+/* 고르는 과정에서 확정된 카드가 결과 화면의 카드로 자리를 옮긴다(View Transitions).
+   화면 안에서 자리를 옮기는 움직임이라 천천히 출발해 천천히 멈춘다. 나머지 화면은 그 사이에 겹쳐서 바뀐다 */
+::view-transition-group(v1-pick) {
+  animation-duration: 0.5s;
+  animation-timing-function: cubic-bezier(0.77, 0, 0.175, 1);
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.3s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .press:active {
+    scale: 1;
+  }
+}
