@@ -69,7 +69,7 @@ export default function WatchRow({ otts, title, wide = false }: { otts: OttId[];
             >
               <span className="grid h-10 w-[76px] shrink-0 place-items-center rounded-full bg-white px-2.5">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={ott.logo} alt="" draggable={false} className="max-h-[18px] w-full object-contain" />
+                <img src={ott.logo} alt="" draggable={false} style={{ width: ott.logoW }} className="h-auto max-w-none shrink-0" />
               </span>
               <span className="min-w-0 flex-1 truncate text-sm font-semibold">{ott.name}에서 보러 가기</span>
               <ExternalLink size={16} aria-hidden className="shrink-0" />

@@ -178,12 +178,15 @@ export function readEmotion(text: string): { emotion: Emotion; keywords: string[
 // 볼 수 있는 곳에 쓰는 OTT. 로고는 모두 밝은 바탕용이라 흰 칩 위에 올린다.
 // 어떤 영화가 어디에 있는지는 화면 구성을 보여 주기 위한 예시다 (실제 제공 여부는 확인하지 않았다).
 export const OTTS = {
-  netflix: { name: "넷플릭스", logo: "/images/ott/netflix.svg" },
-  tving: { name: "티빙", logo: "/images/ott/tving.svg" },
-  watcha: { name: "왓챠", logo: "/images/ott/watcha.svg" },
-  disney: { name: "디즈니+", logo: "/images/ott/disney-plus.svg" },
-  apple: { name: "Apple TV+", logo: "/images/ott/apple-tv-plus.svg" },
-  coupang: { name: "쿠팡플레이", logo: "/images/ott/coupang-play.png" },
+  // logoW: 76×40 흰 칩 안에서 로고가 차지하는 폭(px). Figma "Logos (OTT)"에서 태오가 맞춘 비율이고, 높이는 그림 비율대로 따라온다
+  netflix: { name: "넷플릭스", logo: "/images/ott/netflix.svg", logoW: 52 },
+  tving: { name: "티빙", logo: "/images/ott/tving.svg", logoW: 52 },
+  watcha: { name: "왓챠", logo: "/images/ott/watcha.svg", logoW: 52 },
+  disney: { name: "디즈니+", logo: "/images/ott/disney-plus.svg", logoW: 48 },
+  apple: { name: "Apple TV+", logo: "/images/ott/apple-tv-plus.svg", logoW: 48 },
+  coupang: { name: "쿠팡플레이", logo: "/images/ott/coupang-play.png", logoW: 58 },
+  // 웨이브: seeklogo의 PNG(600×600)에서 흰 바탕을 투명하게 하고 그림 범위(540×142)만 잘랐다. SVG는 seeklogo에서 로그인해야 받을 수 있어 PNG로 먼저 쓴다
+  wavve: { name: "웨이브", logo: "/images/ott/wavve.png", logoW: 52 },
 } as const;
 
 export type OttId = keyof typeof OTTS;
@@ -263,7 +266,7 @@ export const CANDIDATES: Candidate[] = [
     overview: "지구로 날아오는 혜성을 발견한 두 천문학자가 세상에 알리려 하지만, 아무도 진지하게 듣지 않는다.",
     rating: { votes: "8.6천", score: "7.1" },
     review: "웃다가 문득 서늘해지는 블랙 코미디예요.",
-    otts: ["netflix"],
+    otts: ["netflix", "wavve"],
   },
   {
     id: "eternal-sunshine",
@@ -280,7 +283,7 @@ export const CANDIDATES: Candidate[] = [
     overview: "헤어진 연인의 기억을 지우기로 한 조엘은, 기억이 사라져 갈수록 그 사랑을 놓고 싶지 않다는 걸 깨닫는다.",
     rating: { votes: "1.5만", score: "8.1" },
     review: "볼 때마다 다른 장면에서 마음이 멈추는 영화예요.",
-    otts: ["watcha", "tving"],
+    otts: ["watcha", "tving", "wavve"],
   },
   {
     id: "hachi",
