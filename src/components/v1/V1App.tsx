@@ -357,23 +357,18 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
                 </p>
 
                 <div className="rise mt-8 flex w-full flex-col items-center gap-3" style={{ "--rise-delay": "0.16s" } as React.CSSProperties}>
-                  {/* 손가락으로 누르는 기기(전화를 걸 수 있는 폰): 누르면 바로 전화로 이어지는 버튼 */}
+                  {/* Figma "109에 전화하기"(358×56, 앰버, 전화 아이콘 18 + 글자 16 굵게)를 폰과 PC 모두 같은 모양으로 쓴다 */}
                   <a
                     href="tel:109"
                     onClick={(e) => {
                       e.preventDefault(); // 시안에서는 실제로 걸지 않는다
                       setCalled(true);
                     }}
-                    className="press hidden min-h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-amber text-base font-semibold text-black hover:bg-amber-soft [@media(pointer:coarse)]:flex"
+                    className="press flex min-h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-amber text-base font-semibold text-black hover:bg-amber-soft"
                   >
                     <Phone size={18} aria-hidden />
                     {CRISIS.call}
                   </a>
-                  {/* 마우스로 쓰는 기기(PC): 전화 버튼이 동작하지 않으니 번호를 크게 보여 준다 */}
-                  <div className="flex flex-col items-center gap-1 [@media(pointer:coarse)]:hidden">
-                    <p className="font-serif text-5xl font-semibold leading-none text-amber-soft">109</p>
-                    <p className="mt-2 text-sm text-ink-muted">{CRISIS.pcHint}</p>
-                  </div>
                   <p role="status" className="min-h-4 text-[11px] text-ink-muted">
                     {called ? "시안에서는 전화가 걸리지 않아요." : ""}
                   </p>
