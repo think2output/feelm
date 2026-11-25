@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ChevronDown, Star, ThumbsDown, ThumbsUp } from "lucide-react";
 import Orb from "@/components/Orb";
-import type { Candidate } from "@/data/v1";
+import { ERRORS, type Candidate } from "@/data/v1";
 import FeelCard from "./FeelCard";
 import WatchRow from "./WatchRow";
 
@@ -11,6 +11,8 @@ type Props = {
   movie: Candidate;
   /** 웹 배치. 1024px부터 왼쪽에 카드·후기·보러 가기, 오른쪽에 고른 이유와 반응을 둔다 */
   wide?: boolean;
+  /** 볼 수 있는 OTT가 하나도 없을 때. 보러 가기 자리에 안내와 '다시 추천받기'가 나온다 */
+  noOtt?: boolean;
   /** 고민했던 후보 2~3편 (글로만 보여 준다) */
   considered: Candidate[];
   direction: string;
@@ -25,7 +27,7 @@ const ghost = "press inline-flex min-h-11 cursor-pointer items-center justify-ce
 // 첫 화면: 말 걸기 → 카드(제목 + 평점·상영시간·장르) → 본 사람의 한 줄 → 볼 수 있는 곳(밀어서 고르는 보러 가기)
 // 그 아래: 고른 이유 · 줄거리 → 고민했던 후보 → 반응
 // 평점과 후기는 없을 수 있다(평가 100명 미만, 리뷰 없음). 없으면 그 자리만 빠지고 배치는 그대로다.
-export default function Result({ wide = false, movie, considered, direction, seems, onRetry }: Props) {
+export default function Result({ wide = false, noOtt = false, movie, considered, direction, seems, onRetry }: Props) {
   const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState<"like" | "dislike" | null>(null);
 
@@ -73,7 +75,16 @@ export default function Result({ wide = false, movie, considered, direction, see
       </div>
 
       <div className={`rise mt-5 ${wide ? "lg:col-start-1" : ""}`} style={{ "--rise-delay": "0.2s" } as React.CSSProperties}>
-        <WatchRow otts={movie.otts} title={movie.titleKo} wide={wide} />
+        {noOtt ? (
+          <div role="alert" className="mx-4 rounded-2xl border border-line bg-surface p-4 text-center">
+            <p className="text-sm leading-relaxed">{ERRORS.no_ott.message}</p>
+            <button type="button" onClick={onRetry} className="press mt-3 inline-flex min-h-11 cursor-pointer items-center rounded-full bg-amber px-5 text-sm font-semibold text-black hover:bg-amber-soft">
+              {ERRORS.no_ott.button}
+            </button>
+          </div>
+        ) : (
+          <WatchRow otts={movie.otts} title={movie.titleKo} wide={wide} />
+        )}
       </div>
 
       <div className={`mt-6 flex flex-col px-4 ${wide ? "lg:col-start-2 lg:row-span-2 lg:row-start-2 lg:mt-4 lg:px-0" : ""}`}>
@@ -129,6 +140,10 @@ export default function Result({ wide = false, movie, considered, direction, see
               다시 추천받기
             </button>
           </div>
+          {/* 의견 보내기: 구글폼 링크는 마케터가 만드는 중이라 시안에서는 눌러도 열리지 않는다. 열 때 feedback_form_click 이벤트를 보낸다 */}
+          <button type="button" className="inline-flex min-h-11 cursor-pointer items-center rounded-full px-4 text-xs text-ink-muted underline underline-offset-4 transition-colors duration-200 hover:text-ink">
+            의견 보내기
+          </button>
         </div>
 
         <p className="mt-8 text-center text-[11px] leading-relaxed text-ink-muted">

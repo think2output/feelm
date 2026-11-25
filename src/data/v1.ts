@@ -121,6 +121,33 @@ export const EMOTIONS: Emotion[] = [
   },
 ];
 
+// 추천이 잘 안 됐을 때 보여 주는 안내 문장과 버튼 글자(2026-11-25, 민주·동훈에게 전달한 것과 같다).
+// 키 이름은 서버 오류 코드와 맞추기로 했다. rate_limited · daily_cap · timeout은 PRD의 이름이고, 나머지는 동훈 확인 전의 임시 이름이다.
+// 어디에 뜨는지: 입력창 아래(empty_input · too_long · rate_limited · daily_cap), 고르는 과정 자리(timeout · failed), 결과의 볼 수 있는 곳 자리(no_ott)
+export const ERRORS = {
+  empty_input: { message: "지금 마음을 한 줄만 적어 주세요.", button: null },
+  too_long: { message: "조금 길어요. 300자 안으로 줄여 주세요.", button: null },
+  rate_limited: { message: "잠깐 쉬었다가 다시 해 주세요.", button: null },
+  daily_cap: { message: "오늘 추천은 여기까지예요. 내일 다시 만나요.", button: null },
+  timeout: { message: "지금 조금 느려요.\n다시 해 볼까요?", button: "다시 시도" },
+  failed: { message: "이번에는 영화를 고르지 못했어요.\n한 번만 더 해 볼까요?", button: "다시 시도" },
+  no_ott: { message: "이 영화는 지금 볼 수 있는 곳이 없어요. 다른 영화를 골라 드릴게요.", button: "다시 추천받기" },
+} as const;
+export type ErrorKind = keyof typeof ERRORS;
+export type InputErrorKind = "empty_input" | "too_long" | "rate_limited" | "daily_cap";
+export type FailKind = "timeout" | "failed";
+
+// 상태 화면 모음(/states)에서 쓰는 목록: 어떤 상황인지와 어디에 뜨는지
+export const ERROR_STATES: { kind: ErrorKind; when: string; where: string }[] = [
+  { kind: "empty_input", when: "아무것도 안 쓰고 보냈을 때", where: "입력창 아래" },
+  { kind: "too_long", when: "300자를 다 채웠을 때", where: "입력창 아래 + 글자 수" },
+  { kind: "rate_limited", when: "너무 자주 눌렀을 때", where: "입력창 아래" },
+  { kind: "daily_cap", when: "오늘 추천 횟수를 다 썼을 때", where: "입력창 아래, 입력과 예시 칩이 잠김" },
+  { kind: "timeout", when: "서버가 느릴 때", where: "고르는 과정 자리" },
+  { kind: "failed", when: "추천을 못 만들었을 때", where: "고르는 과정 자리" },
+  { kind: "no_ott", when: "볼 수 있는 OTT가 없을 때", where: "결과 화면의 볼 수 있는 곳 자리" },
+];
+
 // 힘든 마음이 느껴지는 글(위기 표현)일 때 영화보다 먼저 보여 주는 안내. PRD "위기 표현 처리".
 // 문구 방향(2026-11-25, 우현과 논의): 상태를 단정하지 않고, 지시하지 않고, 짧게. 안내하는 곳은 109 하나.
 // 두 번째 버튼은 "영화 추천 계속 볼게요"로 먼저 잡았다(사용자 입으로 "괜찮아요"라고 말하게 하지 않는다).

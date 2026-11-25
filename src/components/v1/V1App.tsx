@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { ArrowRight, Phone } from "lucide-react";
+import { ArrowRight, CircleAlert, Phone, RotateCw } from "lucide-react";
 import Orb, { type OrbState } from "@/components/Orb";
 import BottomNav, { SideNav, type Tab } from "@/components/v1/BottomNav";
 import Picking from "@/components/v1/Picking";
@@ -14,12 +14,13 @@ import SavedView from "@/components/theme/SavedView";
 import ThemeView from "@/components/theme/ThemeView";
 import FaceIcon from "@/components/v1/FaceIcon";
 import { useSaved } from "@/lib/useSaved";
-import { CANDIDATES, CRISIS, DIRECTION_KIND, EXAMPLE_CHIPS, INPUT_MAX, isCrisis, readEmotion } from "@/data/v1";
+import { CANDIDATES, CRISIS, DIRECTION_KIND, ERRORS, EXAMPLE_CHIPS, INPUT_MAX, isCrisis, readEmotion, type ErrorKind, type FailKind, type InputErrorKind } from "@/data/v1";
 
 // crisis: 힘든 마음이 느껴지는 글이면 읽는 중으로 가기 전에 상담 안내가 먼저 나온다
 // input 입력 → reading 읽는 중 → direction 방향 한 번 묻기 → picking 고르는 과정 → result 결과(1편)
 // "보고 나니 어때요?" 후기 화면은 팀과 다시 정하기로 해서 뺐다(2026-11-25)
-type Phase = "input" | "crisis" | "reading" | "direction" | "picking" | "result";
+// error: 고르는 과정에서 실패했을 때(느림 · 추천 못 만듦)
+type Phase = "input" | "crisis" | "error" | "reading" | "direction" | "picking" | "result";
 
 const READING_MS = 1500;
 const LEAVE_MS = 150; // 화면이 바뀔 때 나가는 내용이 흐려지는 시간
@@ -34,15 +35,24 @@ const chip = (on: boolean) =>
 // web이면 1024px부터 왼쪽 메뉴가 있는 넓은 배치가 되고, 그보다 좁으면 폰 배치 그대로다.
 // PRD v1 흐름 시안. 시안 A(가운데 오브)에서 출발했고, 추천은 딱 1편이다.
 // 예시 데이터로 화면 흐름만 보여 준다: 무엇을 입력해도 같은 후보에서 고르고, 서버·AI·GA와 연결하지 않았다.
-export default function V1App({ web = false }: { web?: boolean }) {
+const SAMPLE_SAID = "오늘 회사에서 혼나서 너무 지쳤어요";
+const INPUT_ERRORS: ErrorKind[] = ["empty_input", "too_long", "rate_limited", "daily_cap"];
+
+// demo: 상태 화면 모음(/states)에서 오류 상태 하나를 처음부터 띄울 때 쓴다. 평소 화면에서는 넘기지 않는다
+export default function V1App({ web = false, demo }: { web?: boolean; demo?: ErrorKind }) {
+  const demoInput = demo && INPUT_ERRORS.includes(demo) ? (demo as InputErrorKind) : null;
+  const demoFail = demo === "timeout" || demo === "failed" ? demo : null;
   // 웹 배치에서만 붙는 클래스. 모두 lg: 로 시작해서 좁은 화면에서는 폰 배치가 그대로 남는다
   const w = (classes: string) => (web ? classes : "");
   const [tab, setTab] = useState<Tab>("home");
   const { saved, hydrated, isSaved, toggleSave } = useSaved();
-  const [phase, setPhase] = useState<Phase>("input");
-  const [draft, setDraft] = useState("");
-  const [said, setSaid] = useState("");
-  const [direction, setDirection] = useState("");
+  const [phase, setPhase] = useState<Phase>(demoFail ? "error" : demo === "no_ott" ? "result" : "input");
+  const [inputError, setInputError] = useState<InputErrorKind | null>(demoInput); // 입력창 아래에 뜨는 안내
+  const [failKind, setFailKind] = useState<FailKind>(demoFail ?? "timeout");
+  const [noOtt, setNoOtt] = useState(demo === "no_ott");
+  const [draft, setDraft] = useState(demo === "too_long" ? "오늘 하루가 너무 길었어요. ".repeat(40).slice(0, INPUT_MAX) : "");
+  const [said, setSaid] = useState(demo && !demoInput ? SAMPLE_SAID : "");
+  const [direction, setDirection] = useState(demo === "no_ott" ? "아무 생각 없이 쉬고 싶어요" : "");
   const [shown, setShown] = useState<string[]>([]); // 이번 방문에서 이미 추천한 영화
   const [pickId, setPickId] = useState(CANDIDATES[0].id);
   const timer = useRef<number | undefined>(undefined);
@@ -83,7 +93,10 @@ export default function V1App({ web = false }: { web?: boolean }) {
 
   const send = (text: string) => {
     const value = text.trim().slice(0, INPUT_MAX);
-    if (!value) return;
+    // 아무것도 안 쓰고 보내면 조용히 무시하지 않고 무엇을 하면 되는지 알려 준다
+    if (!value) return setInputError("empty_input");
+    if (inputError === "rate_limited" || inputError === "daily_cap") return;
+    setInputError(null);
     swap(() => {
       setSaid(value);
       setDraft("");
@@ -119,6 +132,7 @@ export default function V1App({ web = false }: { web?: boolean }) {
   const retry = () => {
     const next = CANDIDATES.find((c) => !shown.includes(c.id) && c.id !== pickId) ?? CANDIDATES[0];
     swap(() => {
+      setNoOtt(false);
       setPickId(next.id);
       setPhase("picking");
     });
@@ -128,6 +142,8 @@ export default function V1App({ web = false }: { web?: boolean }) {
     const clear = () => {
       window.clearTimeout(timer.current);
       setPhase("input");
+      setInputError(null);
+      setNoOtt(false);
       setSaid("");
       setDirection("");
     };
@@ -138,7 +154,7 @@ export default function V1App({ web = false }: { web?: boolean }) {
     } else swap(clear);
   };
 
-  const big = phase === "input" || phase === "crisis" || phase === "reading" || phase === "direction";
+  const big = phase === "input" || phase === "crisis" || phase === "error" || phase === "reading" || phase === "direction";
   const orbState: OrbState = phase === "reading" || phase === "picking" ? "thinking" : phase === "direction" ? "speaking" : "idle";
 
   return (
@@ -218,7 +234,7 @@ export default function V1App({ web = false }: { web?: boolean }) {
                 <ul aria-label="예시" className="mt-6 flex flex-wrap justify-center gap-2 px-4">
                   {EXAMPLE_CHIPS.map((label) => (
                     <li key={label}>
-                      <button type="button" onClick={() => send(label)} className={chip(false)}>
+                      <button type="button" disabled={inputError === "daily_cap"} onClick={() => send(label)} className={`${chip(false)} disabled:cursor-default disabled:opacity-40`}>
                         {label}
                       </button>
                     </li>
@@ -237,21 +253,45 @@ export default function V1App({ web = false }: { web?: boolean }) {
                       <span className="sr-only">지금 마음을 한 줄로 적어 주세요</span>
                       <input
                         value={draft}
-                        onChange={(e) => setDraft(e.target.value)}
+                        onChange={(e) => {
+                          setDraft(e.target.value);
+                          // 쓰기 시작하면 안내를 거둔다. 300자를 다 채우면 더 못 쓴다는 걸 알린다
+                          if (inputError !== "rate_limited" && inputError !== "daily_cap") setInputError(e.target.value.length >= INPUT_MAX ? "too_long" : null);
+                        }}
+                        disabled={inputError === "daily_cap"}
+                        aria-invalid={inputError ? true : undefined}
+                        aria-describedby={inputError ? "input-error" : undefined}
                         maxLength={INPUT_MAX}
                         placeholder="예) 오늘 회사에서 혼나서 너무 지쳤어요"
-                        className="h-14 w-full rounded-full border border-white/25 bg-surface/80 pl-6 pr-14 text-base text-ink backdrop-blur-md transition-colors duration-300 placeholder:text-ink-muted focus:border-amber/60"
+                        className={`h-14 w-full rounded-full border bg-surface/80 pl-6 pr-14 text-base text-ink backdrop-blur-md transition-colors duration-300 placeholder:text-ink-muted focus:border-amber/60 disabled:opacity-50 ${inputError ? "border-amber/70" : "border-white/25"}`}
                       />
                     </label>
                     <button
                       type="submit"
                       aria-label="보내기"
-                      disabled={!draft.trim()}
-                      className="press absolute right-1.5 top-1/2 grid size-11 -translate-y-1/2 cursor-pointer place-items-center rounded-full bg-amber text-black transition-[background-color,opacity] duration-200 hover:bg-amber-soft disabled:cursor-default disabled:bg-transparent disabled:text-ink-muted"
+                      className={`press absolute right-1.5 top-1/2 grid size-11 -translate-y-1/2 cursor-pointer place-items-center rounded-full bg-amber text-black transition-[background-color,opacity] duration-200 hover:bg-amber-soft ${draft.trim() && inputError !== "daily_cap" ? "" : "bg-transparent text-ink-muted hover:bg-transparent"}`}
                     >
                       <ArrowRight size={18} aria-hidden />
                     </button>
                   </form>
+                  {/* 입력창 아래 안내: 빈 입력 · 300자 · 너무 자주 · 오늘 횟수. 자리를 미리 잡아 두지 않고, 뜰 때만 한 줄이 생긴다 */}
+                  {(inputError || draft.length >= INPUT_MAX - 50) && (
+                    <div className="flex items-start justify-between gap-3 px-2">
+                      <p id="input-error" role="alert" className="flex items-center gap-1.5 text-left text-sm text-amber-soft">
+                        {inputError && (
+                          <>
+                            <CircleAlert size={14} aria-hidden className="shrink-0" />
+                            {ERRORS[inputError].message}
+                          </>
+                        )}
+                      </p>
+                      {draft.length >= INPUT_MAX - 50 && (
+                        <p className={`shrink-0 text-xs tabular-nums ${draft.length >= INPUT_MAX ? "text-amber-soft" : "text-ink-muted"}`}>
+                          {draft.length} / {INPUT_MAX}
+                        </p>
+                      )}
+                    </div>
+                  )}
                   <p className="text-center text-[11px] leading-relaxed text-ink-muted">입력한 문장은 추천을 위해 AI(OpenAI)로 보내지고, 우리 서버에는 저장하지 않아요.</p>
                 </div>
               </>
@@ -341,10 +381,31 @@ export default function V1App({ web = false }: { web?: boolean }) {
               </div>
             )}
 
+            {/* 고르는 과정에서 실패했을 때: 카드가 떠 있던 자리에 안내와 다시 시도 버튼이 온다. 오브는 그대로 남아 같은 화면이 이어진다 */}
+            {phase === "error" && (
+              <div className="flex flex-1 flex-col items-center px-6 pb-6 text-center">
+                <p role="alert" className="rise mt-6 whitespace-pre-line font-serif text-xl leading-8">
+                  {ERRORS[failKind].message}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => swap(() => setPhase("picking"))}
+                  className="rise press mt-8 inline-flex min-h-12 cursor-pointer items-center gap-2 rounded-full bg-amber px-6 text-base font-semibold text-black hover:bg-amber-soft"
+                  style={{ "--rise-delay": "0.08s" } as React.CSSProperties}
+                >
+                  <RotateCw size={16} aria-hidden />
+                  {ERRORS[failKind].button}
+                </button>
+                <button type="button" onClick={reset} className="mt-3 min-h-11 cursor-pointer px-3 text-sm text-ink-muted hover:text-ink">
+                  처음으로
+                </button>
+              </div>
+            )}
+
             {phase === "picking" && <Picking key={pickId} lineup={lineup} onDone={toResult} />}
 
             {phase === "result" && (
-              <Result key={pickId} wide={web} movie={pick} considered={considered} direction={direction} seems={read.emotion.seems} onRetry={retry} />
+              <Result key={pickId} wide={web} noOtt={noOtt} movie={pick} considered={considered} direction={direction} seems={read.emotion.seems} onRetry={retry} />
             )}
             </div>
             </>
