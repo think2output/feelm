@@ -3,6 +3,7 @@
 한 줄 쓰면 내 OTT에 있는 영화 딱 1편을 추천해 주는 감정 큐레이션 웹. 5명(PO·서버·화면·디자인·마케터)이 함께 만든다.
 
 - PRD: `docs/designs/feelm-v1.md` (기능·완료 기준·범위는 여기서 확인)
+- 개발 가이드: docs/guides/dev-guide.md (서버·화면 역할은 작업 전에 읽는다)
 - 사람용 깃 순서: `CONTRIBUTING.md` (이 파일은 Claude가 지킬 규칙)
 - 스택: Next.js(App Router) · TypeScript · Supabase · OpenAI API · TMDB API · Vercel · GA4
 
@@ -32,7 +33,7 @@
 | 화면 | 민주 | `app/**/page.tsx` · `app/layout.tsx` · `app/components/**` · `lib/client/**` · `tests/**`(Playwright) |
 | 디자인 | 태오 | `app/globals.css`(색·글꼴·여백 변수) · `content/copy.ts`의 화면 문구(예시 칩·감정별 방향 칩·안내 문구) · `public/images/**` |
 | 마케터 | 서영 | `content/copy.ts`의 소개·검색 노출 문구 · `docs/marketing/**` |
-| PO(저장소 주인) | 우현 | `CLAUDE.md` · `CONTRIBUTING.md` · `docs/**`(마케팅 폴더 제외) · `.gitignore` · `.gitattributes` · `.env.example` |
+| PO(저장소 주인) | 우현 | `CLAUDE.md` · `CONTRIBUTING.md` · `docs/**`(마케팅 폴더·개발 가이드 제외) · `.gitignore` · `.gitattributes` · `.env.example` |
 
 **같이 쓰는 파일 (충돌이 나는 곳은 거의 여기뿐)**
 
@@ -40,6 +41,7 @@
 |---|---|
 | `types/api.ts` | 서버와 화면 사이의 약속(API 요청·응답 모양, 오류 코드, 감정·방향 목록, GA 이벤트 이름). **이 파일만 바꾸는 작은 PR**로 따로 올리고, 동훈·민주가 둘 다 확인한 뒤 머지한다. 다른 작업에 섞지 않는다 |
 | `content/copy.ts` | 태오·서영이 같이 쓴다. 파일 안에서 `// 화면 문구 (태오)`, `// 소개 문구 (서영)` 구역을 나누고 **자기 구역만** 고친다. 화면 코드는 문구를 직접 쓰지 않고 여기서 가져온다 |
+| `docs/guides/dev-guide.md` | 개발 가이드(서버·화면 작업 방식). 동훈·민주가 같이 쓴다. **이 파일만 바꾸는 작은 PR**로 따로 올린다 |
 | `package.json` · `package-lock.json` | 패키지 추가·삭제는 **이 두 파일만 바꾸는 PR**로 따로 올린다(동훈 또는 민주). 두 파일은 항상 함께 커밋한다 |
 | 컴포넌트 스타일 | 태오가 `app/components/**`의 모양을 바꿔야 하면 민주에게 요청하거나, 팀 채팅에 "○○ 파일 지금 고칠게요"라고 먼저 말하고 민주가 그 PR이 머지될 때까지 그 파일을 건드리지 않는다 |
 

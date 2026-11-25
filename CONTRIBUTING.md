@@ -34,7 +34,7 @@ git switch -c feature/result-page
 | 민주 (화면) | 화면 페이지(`page.tsx`, `layout.tsx`), `app/components/`, `lib/client/`, `tests/` |
 | 태오 (디자인) | `app/globals.css`, `content/copy.ts`의 화면 문구, `public/images/` |
 | 서영 (마케터) | `content/copy.ts`의 소개 문구, `docs/marketing/` |
-| 우현 (PO) | `docs/`(마케팅 폴더 제외), `CLAUDE.md`, `CONTRIBUTING.md`, `.gitignore`, `.gitattributes`, `.env.example` |
+| 우현 (PO) | `docs/`(마케팅 폴더·개발 가이드 제외), `CLAUDE.md`, `CONTRIBUTING.md`, `.gitignore`, `.gitattributes`, `.env.example` |
 
 - 남의 파일을 고쳐야 하면 **직접 고치지 말고** 담당자에게 부탁하거나 PR의 "요청" 칸에 적어요.
 - 꼭 직접 고쳐야 하면 팀 채팅에 **"○○ 파일 지금 고칠게요"**라고 먼저 말해요. 담당자는 그 PR이 머지될 때까지 그 파일을 건드리지 않아요.
@@ -48,6 +48,7 @@ git switch -c feature/result-page
 | 파일 | 무엇 | 규칙 |
 |---|---|---|
 | `types/api.ts` | 서버와 화면 사이의 약속 (API 모양) | 동훈·민주 **둘 다** 확인한 뒤 머지 |
+| `docs/guides/dev-guide.md` | 개발 가이드 (서버·화면 작업 방식) | 동훈·민주가 같이 쓰고, 이 파일만 바꾸는 작은 PR로 올리기 |
 | `package.json`, `package-lock.json` | 설치한 패키지 목록 | 패키지 추가 PR을 따로 올리고, 두 파일은 항상 같이 커밋 |
 | `content/copy.ts` | 화면·소개 문구 | 파일 안에서 자기 구역(태오/서영)만 고치기 |
 
@@ -94,7 +95,7 @@ git push -u origin feature/result-page
 ## 7. 머지는 승인받은 뒤에만
 
 - PR을 올렸다고 바로 합치면 안 돼요. **저장소 주인(우현)이 확인하고 승인한 뒤에만** `main`에 머지해요.
-- 저장소 주인이 올린 PR은 **다른 팀원 1명**이 확인하고 승인한 뒤에 머지해요. 단, `docs/` 안의 문서만 바꾼 PR은 저장소 주인이 바로 머지할 수 있어요.
+- 저장소 주인이 올린 PR은 **다른 팀원 1명**이 확인하고 승인한 뒤에 머지해요. 단, **저장소 주인 담당 파일**(위 3번 표의 우현 칸)만 바꾼 PR은 저장소 주인이 바로 머지할 수 있어요. 팀원 작업 방식이 바뀌는 규칙 변경은 팀 채팅에 먼저 알려요.
 - 머지 버튼은 **"Squash and merge"**를 써요(PR 하나가 main에 커밋 하나로 깔끔하게 들어가요). 머지한 뒤에는 "Delete branch"를 눌러 브랜치를 지워요.
 - 머지 순서: `types/api.ts` · 패키지 PR처럼 **다른 사람이 기다리는 PR을 먼저** 머지해요.
 
