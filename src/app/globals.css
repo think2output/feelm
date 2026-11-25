@@ -1,0 +1,282 @@
+@import "tailwindcss";
+@import "./glass-orb.css";
+
+/* 색·글꼴 토큰은 원본(movie_film)의 globals.css에서 그대로 가져왔다 */
+@theme {
+  --color-bg: #121212;
+  --color-surface: #1a1a1c;
+  --color-surface-2: #222226;
+  --color-line: rgb(255 255 255 / 0.08);
+  --color-ink: #f4f4f5;
+  --color-ink-muted: #a1a1aa;
+  --color-amber: #f5a623;
+  --color-amber-soft: #ffc15a;
+  --color-rec: #f87171; /* 녹음 중 */
+  --color-adult: #dc2626; /* 청소년 관람불가 표시 (흰 글자와 명암비 4.8:1) */
+  --color-ember: #e8590c; /* AI 오브의 깊은 주황 */
+  --color-glow: #ffe2a8; /* AI 오브의 밝은 빛 */
+
+  /* Google Sans Flex에는 한글이 없어, 한글은 뒤의 Pretendard로 자동 대체된다 */
+  --font-sans: "Google Sans Flex Variable", "Pretendard Variable", Pretendard, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Noto Serif KR", serif;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* 전역 요소 스타일은 base 레이어에 둔다. 레이어 밖에 두면 모든 유틸리티 클래스를 덮어쓴다. */
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  html,
+  body {
+    height: 100%;
+    background: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    /* 한국어는 어절(띄어쓰기 단위)이 중간에서 끊기지 않고 줄이 바뀐다 */
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-amber);
+    outline-offset: 2px;
+  }
+}
+
+/* 마이크 버튼 펄스: transform/opacity만 사용 (GPU 합성) */
+@keyframes mic-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+.mic-ring {
+  animation: mic-ring 2.2s var(--ease-out-expo) infinite;
+}
+
+.mic-ring[data-delay="1"] {
+  animation-delay: 1.1s;
+}
+
+/* 히어로 배경: 아주 느린 확대. transform만 사용 */
+@keyframes hero-drift {
+  from {
+    transform: scale(1.04);
+  }
+  to {
+    transform: scale(1.14);
+  }
+}
+
+.hero-drift {
+  animation: hero-drift 24s ease-in-out infinite alternate;
+}
+
+/* AI 오브: 색 덩어리 세 겹이 서로 다른 속도로 돈다.
+   움직이는 건 transform·opacity뿐이고, 흐림은 겹마다 한 번 그려 둔 그림에 적용돼 매 프레임 다시 계산되지 않는다 */
+@keyframes orb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes orb-breathe {
+  0%,
+  100% {
+    transform: scale(0.96);
+  }
+  50% {
+    transform: scale(1.04);
+  }
+}
+
+@keyframes orb-core {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+
+.orb {
+  position: relative;
+  display: block;
+  width: var(--orb-size);
+  height: var(--orb-size);
+  flex-shrink: 0;
+  transition: transform 0.6s var(--ease-out-expo);
+}
+
+.orb-body {
+  position: absolute;
+  inset: 0;
+  animation: orb-breathe 6s ease-in-out infinite;
+}
+
+.orb-layer {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  /* 흐림은 색 덩어리의 경계가 섞일 만큼만 준다. 크게 주면 번지는 빛처럼 보인다 */
+  filter: blur(calc(var(--orb-size) * 0.025));
+  animation: orb-spin 14s linear infinite;
+}
+
+.orb-layer:nth-child(1) {
+  background:
+    radial-gradient(circle at 30% 30%, var(--color-amber-soft) 0%, transparent 56%),
+    radial-gradient(circle at 72% 74%, var(--color-ember) 0%, transparent 58%);
+}
+
+.orb-layer:nth-child(2) {
+  background:
+    radial-gradient(circle at 70% 26%, var(--color-amber) 0%, transparent 50%),
+    radial-gradient(circle at 28% 76%, var(--color-glow) 0%, transparent 42%);
+  opacity: 0.85;
+  animation-duration: 22s;
+  animation-direction: reverse;
+}
+
+.orb-layer:nth-child(3) {
+  background: radial-gradient(circle at 50% 50%, var(--color-glow) 0%, transparent 40%);
+  animation: orb-core 4s ease-in-out infinite;
+}
+
+.orb[data-state="listening"] {
+  transform: scale(1.08);
+}
+.orb[data-state="thinking"] {
+  transform: scale(0.9);
+}
+
+/* ---------- 시안용 움직임 (transform·opacity만 사용) ---------- */
+
+/* 둥실: 카드·포스터가 제자리에서 위아래로 떠다닌다. 박자는 --bob-dur·--bob-delay로 요소마다 다르게 준다 */
+@keyframes bob {
+  0%,
+  100% {
+    transform: translateY(calc(var(--bob-range, 6px) * -1));
+  }
+  50% {
+    transform: translateY(var(--bob-range, 6px));
+  }
+}
+
+.bob {
+  animation: bob var(--bob-dur, 5s) ease-in-out var(--bob-delay, 0s) infinite;
+}
+
+/* 표류: 감정 칩이 물 위에 뜬 것처럼 조금씩 떠다닌다 */
+@keyframes drift {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  33% {
+    transform: translate(var(--dx, 8px), var(--dy, -10px));
+  }
+  66% {
+    transform: translate(calc(var(--dx, 8px) * -0.6), calc(var(--dy, -10px) * 0.5));
+  }
+}
+
+.drift {
+  animation: drift var(--drift-dur, 9s) ease-in-out var(--drift-delay, 0s) infinite;
+}
+
+/* 떠오름: 결과가 아래에서 올라오며 나타난다. 순서는 --rise-delay로 준다 */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.rise {
+  animation: rise 0.7s var(--ease-out-expo) var(--rise-delay, 0s) both;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mic-ring {
+    animation: none;
+    opacity: 0;
+  }
+  .hero-drift {
+    animation: none;
+  }
+  .orb,
+  .orb-body,
+  .orb-layer {
+    animation: none;
+    transition: none;
+  }
+  .bob,
+  .drift,
+  .rise {
+    animation: none;
+  }
+  * {
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------- v1 시안: 고르는 과정 연출 ---------- */
+
+/* 확정: 고른 카드 둘레에서 고리가 한 번 퍼져 나간다 */
+@keyframes v1-burst {
+  from {
+    opacity: 0.75;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.22);
+  }
+}
+
+.v1-burst {
+  animation: v1-burst 1s var(--ease-out-expo) both;
+}
+
+.v1-burst[data-delay="1"] {
+  animation-delay: 0.22s;
+}
+
+/* 고른 카드 둘레의 잔광 */
+.v1-chosen {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--color-amber-soft) 55%, transparent),
+    0 0 28px 2px color-mix(in srgb, var(--color-amber) 30%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v1-burst {
+    animation: none;
+    opacity: 0;
+  }
+}

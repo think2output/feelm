@@ -1,0 +1,160 @@
+/* 유리구 오브(GlassOrb). 자세 값은 Figma 타임라인(Amber orb · Idle → Execute → Idle · 12s)의 '실행' 구간에서 가져왔다.
+   모든 이동·크기·불투명도 변화에 --gorb-e(활발함, 0~1)를 곱한다. 대기에서는 값이 작아 거의 제자리에서 숨만 쉬고,
+   명령을 받으면 값이 커져 색 덩어리가 조금 더 크게 움직인다. 값은 서서히 바뀌므로 상태가 바뀌어도 튀지 않는다.
+   움직이는 건 transform·opacity뿐이다. */
+@property --gorb-e {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0.14;
+}
+
+.gorb {
+  position: relative;
+  display: block;
+  flex-shrink: 0;
+  width: var(--gorb-size);
+  height: var(--gorb-size);
+  /* 활발함: 대기 0.14 → 듣는 중 0.38 → 찾는 중 0.58 → 답하는 중 0.46. --gorb-gain으로 전체 세기를 조절한다 */
+  --gorb-e: calc(0.14 * var(--gorb-gain, 1));
+  transition: --gorb-e 1.4s ease-in-out;
+}
+.gorb[data-state="listening"] { --gorb-e: calc(0.38 * var(--gorb-gain, 1)); }
+.gorb[data-state="thinking"] { --gorb-e: calc(0.58 * var(--gorb-gain, 1)); }
+.gorb[data-state="speaking"] { --gorb-e: calc(0.46 * var(--gorb-gain, 1)); }
+
+/* 모든 치수는 Figma의 208px 기준이고, 이 상자를 통째로 줄이거나 키워 크기를 맞춘다 */
+.gorb-scale {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 208px;
+  height: 208px;
+  transform-origin: 0 0;
+  transform: scale(var(--gorb-k));
+}
+
+.gorb-ball {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 255 255 / var(--gorb-fill, 0.4)) 0%, rgb(255 255 255 / calc(var(--gorb-fill, 0.4) * 0.65)) 50%, rgb(255 255 255 / 0) 100%);
+  animation: gorb-float 9s ease-in-out infinite;
+}
+
+.gorb-field {
+  position: absolute;
+  inset: 0;
+  animation: gorb-spin 44s linear infinite;
+}
+
+.gorb-blob,
+.gorb-shell,
+.gorb-reflection {
+  position: absolute;
+  display: block;
+  max-width: none;
+}
+.gorb-blob { will-change: transform, opacity; }
+.gorb-warm { left: 12px; top: 52px; width: 184px; height: 158px; opacity: 0.8; animation: gorb-warm 9s ease-in-out infinite; }
+.gorb-amber { left: 21px; top: 31px; width: 110px; height: 120px; opacity: 0.83; animation: gorb-amber 9s ease-in-out infinite; }
+.gorb-second { left: 83px; top: 35px; width: 116px; height: 140px; opacity: 0.79; animation: gorb-second 9s ease-in-out infinite; }
+.gorb-ember { left: 46px; top: 46px; width: 70px; height: 82px; opacity: 0.72; animation: gorb-ember 9s ease-in-out infinite; }
+.gorb-gold { left: 53px; top: 102px; width: 110px; height: 98px; opacity: 0.84; animation: gorb-gold 9s ease-in-out infinite; }
+.gorb-shell { left: 0; top: 0; width: 208px; height: 208px; opacity: var(--gorb-shell, 1); }
+.gorb-reflection { left: 14px; top: 4px; width: 132px; height: 82px; opacity: 0.82; animation: gorb-reflection 9s ease-in-out infinite; }
+
+/* 어두운 화면용: 유리구 속을 덜 뿌옇게 하고 테두리 빛을 줄인다 */
+.gorb[data-variant="dusk"],
+.gorb[data-variant="amber"] {
+  --gorb-fill: 0.1;
+  --gorb-shell: 0.7;
+}
+.gorb[data-variant="dusk"] .gorb-reflection,
+.gorb[data-variant="amber"] .gorb-reflection {
+  mix-blend-mode: soft-light;
+}
+
+@keyframes gorb-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes gorb-float {
+  0%, 100% { transform: translateY(0) scale(1); }
+  14% { transform: translateY(calc(var(--gorb-e) * -2.5px)) scale(calc(1 + var(--gorb-e) * 0.026)); }
+  28% { transform: translateY(calc(var(--gorb-e) * -1.5px)) scale(calc(1 + var(--gorb-e) * 0.016)); }
+  43% { transform: translateY(calc(var(--gorb-e) * -3px)) scale(calc(1 + var(--gorb-e) * 0.03)); }
+  57% { transform: translateY(calc(var(--gorb-e) * -1.5px)) scale(calc(1 + var(--gorb-e) * 0.018)); }
+  71% { transform: translateY(calc(var(--gorb-e) * -2.5px)) scale(calc(1 + var(--gorb-e) * 0.028)); }
+  86% { transform: translateY(calc(var(--gorb-e) * -1.2px)) scale(calc(1 + var(--gorb-e) * 0.014)); }
+}
+
+@keyframes gorb-warm {
+  0%, 100% { transform: translate(0, 0) scale(1); opacity: 0.8; }
+  14% { transform: translate(calc(var(--gorb-e) * 0px), calc(var(--gorb-e) * 0px)) scale(calc(1 + var(--gorb-e) * 0.08)); opacity: calc(0.8 + var(--gorb-e) * 0.17); }
+  28% { transform: translate(calc(var(--gorb-e) * 0px), calc(var(--gorb-e) * 0px)) scale(calc(1 + var(--gorb-e) * -0.02)); opacity: calc(0.8 + var(--gorb-e) * 0.08); }
+  43% { transform: translate(calc(var(--gorb-e) * 0px), calc(var(--gorb-e) * 0px)) scale(calc(1 + var(--gorb-e) * 0.1)); opacity: calc(0.8 + var(--gorb-e) * 0.2); }
+  57% { transform: translate(calc(var(--gorb-e) * 0px), calc(var(--gorb-e) * 0px)) scale(calc(1 + var(--gorb-e) * 0)); opacity: calc(0.8 + var(--gorb-e) * 0.1); }
+  71% { transform: translate(calc(var(--gorb-e) * 0px), calc(var(--gorb-e) * 0px)) scale(calc(1 + var(--gorb-e) * 0.08)); opacity: calc(0.8 + var(--gorb-e) * 0.18); }
+  86% { transform: translate(calc(var(--gorb-e) * 0px), calc(var(--gorb-e) * 0px)) scale(calc(1 + var(--gorb-e) * 0.02)); opacity: calc(0.8 + var(--gorb-e) * 0.07); }
+}
+
+@keyframes gorb-amber {
+  0%, 100% { transform: translate(0, 0) scale(1); opacity: 0.83; }
+  14% { transform: translate(calc(var(--gorb-e) * 12px), calc(var(--gorb-e) * 8px)) scale(calc(1 + var(--gorb-e) * 0.26)); opacity: calc(0.83 + var(--gorb-e) * 0.17); }
+  28% { transform: translate(calc(var(--gorb-e) * 20px), calc(var(--gorb-e) * 18px)) scale(calc(1 + var(--gorb-e) * -0.26)); opacity: calc(0.83 + var(--gorb-e) * -0.23); }
+  43% { transform: translate(calc(var(--gorb-e) * -4px), calc(var(--gorb-e) * 24px)) scale(calc(1 + var(--gorb-e) * 0.32)); opacity: calc(0.83 + var(--gorb-e) * 0.17); }
+  57% { transform: translate(calc(var(--gorb-e) * 14px), calc(var(--gorb-e) * 2px)) scale(calc(1 + var(--gorb-e) * -0.22)); opacity: calc(0.83 + var(--gorb-e) * -0.21); }
+  71% { transform: translate(calc(var(--gorb-e) * 22px), calc(var(--gorb-e) * 12px)) scale(calc(1 + var(--gorb-e) * 0.24)); opacity: calc(0.83 + var(--gorb-e) * 0.14); }
+  86% { transform: translate(calc(var(--gorb-e) * 8px), calc(var(--gorb-e) * 9px)) scale(calc(1 + var(--gorb-e) * -0.1)); opacity: calc(0.83 + var(--gorb-e) * -0.09); }
+}
+
+@keyframes gorb-second {
+  0%, 100% { transform: translate(0, 0) scale(1); opacity: 0.79; }
+  14% { transform: translate(calc(var(--gorb-e) * -14px), calc(var(--gorb-e) * 12px)) scale(calc(1 + var(--gorb-e) * -0.24)); opacity: calc(0.79 + var(--gorb-e) * -0.21); }
+  28% { transform: translate(calc(var(--gorb-e) * -6px), calc(var(--gorb-e) * -12px)) scale(calc(1 + var(--gorb-e) * 0.3)); opacity: calc(0.79 + var(--gorb-e) * 0.19); }
+  43% { transform: translate(calc(var(--gorb-e) * -24px), calc(var(--gorb-e) * 8px)) scale(calc(1 + var(--gorb-e) * -0.28)); opacity: calc(0.79 + var(--gorb-e) * -0.23); }
+  57% { transform: translate(calc(var(--gorb-e) * 0px), calc(var(--gorb-e) * 16px)) scale(calc(1 + var(--gorb-e) * 0.34)); opacity: calc(0.79 + var(--gorb-e) * 0.21); }
+  71% { transform: translate(calc(var(--gorb-e) * -12px), calc(var(--gorb-e) * -10px)) scale(calc(1 + var(--gorb-e) * -0.2)); opacity: calc(0.79 + var(--gorb-e) * -0.15); }
+  86% { transform: translate(calc(var(--gorb-e) * -8px), calc(var(--gorb-e) * 6px)) scale(calc(1 + var(--gorb-e) * 0.1)); opacity: calc(0.79 + var(--gorb-e) * 0.09); }
+}
+
+@keyframes gorb-ember {
+  0%, 100% { transform: translate(0, 0) scale(1); opacity: 0.72; }
+  14% { transform: translate(calc(var(--gorb-e) * 8px), calc(var(--gorb-e) * 6px)) scale(calc(1 + var(--gorb-e) * 0.15)); opacity: calc(0.72 + var(--gorb-e) * 0.22); }
+  28% { transform: translate(calc(var(--gorb-e) * 16px), calc(var(--gorb-e) * 14px)) scale(calc(1 + var(--gorb-e) * -0.2)); opacity: calc(0.72 + var(--gorb-e) * -0.22); }
+  43% { transform: translate(calc(var(--gorb-e) * 0px), calc(var(--gorb-e) * 19px)) scale(calc(1 + var(--gorb-e) * 0.23)); opacity: calc(0.72 + var(--gorb-e) * 0.24); }
+  57% { transform: translate(calc(var(--gorb-e) * 12px), calc(var(--gorb-e) * 3px)) scale(calc(1 + var(--gorb-e) * -0.14)); opacity: calc(0.72 + var(--gorb-e) * -0.16); }
+  71% { transform: translate(calc(var(--gorb-e) * 17px), calc(var(--gorb-e) * 9px)) scale(calc(1 + var(--gorb-e) * 0.13)); opacity: calc(0.72 + var(--gorb-e) * 0.2); }
+  86% { transform: translate(calc(var(--gorb-e) * 6px), calc(var(--gorb-e) * 5px)) scale(calc(1 + var(--gorb-e) * -0.06)); opacity: calc(0.72 + var(--gorb-e) * -0.06); }
+}
+
+@keyframes gorb-gold {
+  0%, 100% { transform: translate(0, 0) scale(1); opacity: 0.84; }
+  14% { transform: translate(calc(var(--gorb-e) * 8px), calc(var(--gorb-e) * -14px)) scale(calc(1 + var(--gorb-e) * 0.04)); opacity: calc(0.84 + var(--gorb-e) * 0.04); }
+  28% { transform: translate(calc(var(--gorb-e) * -10px), calc(var(--gorb-e) * -20px)) scale(calc(1 + var(--gorb-e) * 0.25)); opacity: calc(0.84 + var(--gorb-e) * 0.16); }
+  43% { transform: translate(calc(var(--gorb-e) * 14px), calc(var(--gorb-e) * -4px)) scale(calc(1 + var(--gorb-e) * -0.22)); opacity: calc(0.84 + var(--gorb-e) * -0.23); }
+  57% { transform: translate(calc(var(--gorb-e) * -12px), calc(var(--gorb-e) * -18px)) scale(calc(1 + var(--gorb-e) * 0.1)); opacity: calc(0.84 + var(--gorb-e) * 0.07); }
+  71% { transform: translate(calc(var(--gorb-e) * 4px), calc(var(--gorb-e) * -24px)) scale(calc(1 + var(--gorb-e) * 0.32)); opacity: calc(0.84 + var(--gorb-e) * 0.16); }
+  86% { transform: translate(calc(var(--gorb-e) * 2px), calc(var(--gorb-e) * -8px)) scale(calc(1 + var(--gorb-e) * -0.14)); opacity: calc(0.84 + var(--gorb-e) * -0.12); }
+}
+
+@keyframes gorb-reflection {
+  0%, 100% { opacity: 0.82; }
+  14% { opacity: calc(0.82 + var(--gorb-e) * 0.14); }
+  28% { opacity: calc(0.82 + var(--gorb-e) * -0.04); }
+  43% { opacity: calc(0.82 + var(--gorb-e) * 0.12); }
+  57% { opacity: calc(0.82 + var(--gorb-e) * -0.06); }
+  71% { opacity: calc(0.82 + var(--gorb-e) * 0.1); }
+  86% { opacity: calc(0.82 + var(--gorb-e) * 0.03); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gorb { transition: none; }
+  .gorb-ball,
+  .gorb-field,
+  .gorb-blob,
+  .gorb-reflection {
+    animation: none;
+  }
+}
