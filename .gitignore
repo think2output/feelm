@@ -1,0 +1,26 @@
+# 사람마다 다른 파일 (각자의 Claude 이름표)
+CLAUDE.local.md
+
+# 비밀 키 (절대 올리지 않기, 예시는 .env.example에)
+.env
+.env*.local
+
+# Next.js가 만드는 파일
+node_modules/
+.next/
+out/
+build/
+next-env.d.ts
+*.tsbuildinfo
+
+# Vercel
+.vercel
+
+# 테스트 결과 (Playwright)
+test-results/
+playwright-report/
+coverage/
+
+# 기타
+.DS_Store
+npm-debug.log*
