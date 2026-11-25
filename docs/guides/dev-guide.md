@@ -111,7 +111,7 @@ feelm/
    - `content/copy.ts`: 태오·서영 담당이에요. 개발자는 고치지 않아요 (아래 6번).
 6. **화면에 보이는 문구는 `content/copy.ts`에서 가져와요.**
    - 화면 코드(민주)는 문구를 직접 쓰지 않아요. 오류 안내, 109 안내, 버튼 글자도 마찬가지예요.
-   - 서버(동훈)도 화면 문구를 만들어 보내지 않아요. **코드값**(`error: 'rate_limited'`, `relaxed.ott: true`)만 보내고, 화면이 그 코드에 맞는 문구를 `copy.ts`에서 골라요. 서버가 보내는 문장은 AI가 만든 문장(말 걸기, 추천 이유)뿐이에요.
+   - 서버(동훈)도 화면 문구를 만들어 보내지 않아요. **코드값**(`error: 'rate_limited'`, `crisis: true`)만 보내고, 화면이 그 코드에 맞는 문구를 `copy.ts`에서 골라요. 서버가 보내는 문장은 AI가 만든 문장(말 걸기, 추천 이유)뿐이에요.
    - 새 문구가 필요하면 태오에게 키 이름(예: `error.rate_limited`)을 요청해요. 기다리지 않도록 **11/25에 오류 코드 7개와 위기 안내 키를 먼저 만들어 달라고** 부탁해요.
 
 ---
@@ -132,7 +132,7 @@ feelm/
 
 | 날짜 | 🎨 프론트 | ⚙️ 백엔드 | 🤝 함께 |
 |---|---|---|---|
-| **11/25(수) 오전** | Next.js 프로젝트 생성 PR(뼈대만, 아래 참고), Vercel 연결 | Supabase 테이블 생성, 환경변수 등록 | `types/api.ts` v0·v1 모양, 오류 코드, 위기 응답 확정 → 뼈대 PR 다음에 작은 PR로 |
+| **11/25(수) 오전** | Next.js 프로젝트 생성 PR(뼈대만, 아래 참고), Vercel 연결 | Supabase 테이블 생성, 환경변수 등록 | `types/api.ts` v0 모양, 오류 코드, 위기 응답 확정 → 뼈대 PR 다음에 작은 PR로 |
 | **11/25(수) 오후** | 가짜 데이터로 입력·결과 화면 | **고정된 가짜 응답** API 배포 | 미리보기 링크에서 가짜 응답으로 흐름 연결 확인 |
 | **11/26(목) 오전** | 실제 API 연결, 오류 화면, GA 핵심 이벤트 | 실제 AI·TMDB 연결 + **v0 최소 안전장치** | |
 | **11/26(목) 오후** | 미리보기 링크로 화면 확인 | 추천 10건으로 모델 비교 (품질 + 호출 시간) | **v0 main 머지 → 배포**, 배포 주소에서 끝까지 동작 확인 |
@@ -146,130 +146,59 @@ feelm/
 **왜 백엔드가 가짜 응답부터 만드나요?**
 프론트가 실제 API 주소로 일찍 연결해 볼 수 있어서, 연결 단계에서 생길 문제가 줄어들어요.
 
-### 오류 코드 (설계 문서 기준, 모든 API 공통)
+### 오류 코드 (모든 API 공통)
 
-| 코드 | 언제 | HTTP 상태 | 화면 문구 (설계 문서 예시, 확정은 `copy.ts`) |
+| 코드 | 언제 | HTTP 상태 | 화면 종류 (4종류로 묶음) |
 |---|---|---|---|
-| `invalid_input` | 입력이 비었거나 300자 초과 | 400 | (디자인팀 문구) |
-| `rate_limited` | IP당 분당 20회·하루 100회 초과 | 429 | "잠깐 쉬었다가 다시 해 주세요" |
-| `daily_cap` | 서비스 전체 하루 상한 도달 | 429 | "오늘은 추천을 쉬어요" |
-| `budget_exhausted` | OpenAI 충전금 소진 (결제·크레딧 오류) | 503 | "오늘은 추천을 쉬어요" |
-| `timeout` | 서버 전체 15초 초과 | 504 | "지금 조금 느려요, 다시 해 볼까요?" |
-| `ai_invalid` | AI 응답 형식 오류 (1회 재시도 후에도) | 502 | 오류 화면 + 다시 시도 |
-| `no_provider` | 국내 OTT에 볼 수 있는 곳이 아예 없음 | 200 | "지금은 볼 수 있는 곳이 없어요" + 다시 추천받기 |
+| `invalid_input` | 입력이 비었거나 300자 초과 | 400 | 입력 안내 |
+| `rate_limited` | IP당 분당 20회·하루 100회 초과 | 429 | 쉬어요 |
+| `daily_cap` | 서비스 전체 하루 상한 도달 | 429 | 쉬어요 |
+| `budget_exhausted` | OpenAI 충전금 소진 (결제·크레딧 오류) | 503 | 쉬어요 (`daily_cap`과 같은 문구) |
+| `timeout` | 서버 전체 15초 초과 | 504 | 다시 시도 |
+| `ai_invalid` | AI 응답 형식 오류 (1회 재시도 후에도) | 502 | 다시 시도 |
+| `no_provider` | 국내 OTT에 볼 수 있는 곳이 아예 없음 | 200 | 볼 곳 없음 (다시 추천받기) |
+
+- 문구는 태오님이 정한 것을 `content/copy.ts`에 둬요. 이 문서에는 적지 않아요(두 곳에 적으면 어긋나요).
+- 빈 입력과 300자 초과는 문구가 달라요. 화면이 **보내기 전에 직접 확인**해서 맞는 문구를 보여 주고, 서버의 `invalid_input`은 혹시 몰라 막는 안전장치로 둬요.
 
 **서버와 화면의 약속**
 - 서버는 오류일 때도 **항상 JSON**(`{ ok: false, error }`)을 보내요. 화면은 HTTP 상태가 아니라 `error` 값을 보고 문구를 골라요.
-- 그래도 JSON이 아닌 응답이 올 수 있어요(Vercel 함수가 강제로 끊기거나 네트워크가 끊긴 경우). 화면은 이럴 때 `timeout`과 같은 화면을 보여 줘요.
+- 그래도 JSON이 아닌 응답이 올 수 있어요(Vercel 함수가 강제로 끊기거나 네트워크가 끊긴 경우). 화면은 이럴 때 "다시 시도" 화면을 보여 줘요.
 - 화면은 요청을 **20초**가 지나면 스스로 끊어요(서버 15초 + 여유). 사용자가 끝없이 기다리지 않게 하려는 거예요.
 
-### `types/api.ts` 예시 (모양만 예시, 11/25에 확정)
+### v0 API 약속 (11/25 동훈·민주 협의 결과)
 
-GA로 보낼 값 중 `latency_ms`, `cold_start`, `on_my_ott` 같은 값은 **서버만 알아요.** 그래서 응답의 `meta`에 담아 보내고, 화면은 그 값을 그대로 GA로 보내요.
+**모양의 원본은 `types/api.ts`예요.** 이 문서는 무엇을 왜 그렇게 정했는지만 요약해요.
 
-```ts
-export type ApiError =
-  | 'invalid_input'
-  | 'rate_limited'
-  | 'daily_cap'
-  | 'budget_exhausted'
-  | 'timeout'
-  | 'ai_invalid'
-  | 'no_provider';
+| 정한 것 | 내용 |
+|---|---|
+| 범위 | v0 API(`/api/warm`, `/api/recommend`)만 확정. v1 API는 v1 작업 전에 같은 방식으로 추가 |
+| 칸 이름 | **snake_case** (`poster_path`, `recommendation_id`, `latency_ms`). GA 값 이름과 같아서 그대로 넘기기 쉬워요 |
+| 요청 | `text`(문장, 칩이면 칩 문장) · `chip_id`(칩을 눌렀을 때만) · `my_ott` · `skip_crisis_check`(위기 안내 뒤 다시 보낼 때) |
+| OTT | 영어 ID 6개: `netflix`, `tving`, `coupang`, `disney`, `wavve`, `watcha`. TMDB 숫자와 바꾸는 표는 서버가 가져요. **이 6개가 아닌 OTT는 서버가 응답에서 빼요** |
+| 내 OTT | v0부터 화면에서 고르고 `my_ott`로 보내요. 서버는 v0에서 **받기만** 하고, 내 OTT 필터는 v1에 붙여요. 그래서 v0에서는 고른 OTT에 없는 영화가 나올 수 있어요 |
+| 결과 화면 | v0부터 포스터, 제목·연도, 상영시간, 줄거리, 평점·평가 수, 장르, 스틸컷, 말 걸기, 추천 이유, 볼 곳(OTT 이름·로고·보러 가기) |
+| 값이 없을 때 | 평점·상영시간이 `null`이면 화면이 그 칸을 숨겨요. 스틸컷이 없으면 빈 배열 |
+| 이미지 | 서버는 TMDB 경로(`/abc.jpg`)만 보내고, 화면이 크기에 맞춰 주소 앞부분을 붙여요 |
+| GA | 화면이 모든 이벤트를 보내요. 서버만 아는 값(`latency_ms`, `cold_start`, `on_my_ott`)은 응답의 `meta`에 담아 줘요. `client_wait_ms`는 화면이 직접 재요. 이벤트 이름 목록도 `types/api.ts`에 둬요 |
 
-// 감정·방향은 화면 문구가 아니라 ID로 주고받아요. 한국어 이름은 content/copy.ts에 있어요.
-// 실제 목록은 11/26 감정 목록·방향 칩 확정 때 채워요.
-export type EmotionId = 'tired' | 'sad' | 'anxious' /* ... 8개 */;
-export type DirectionId = string; // 감정별 방향 칩 ID (11/26 확정)
-
-// 결과 화면에 필요한 영화 정보 (TMDB에서 서버가 모아 줌)
-export type Movie = {
-  id: number;                  // TMDB 영화 ID (싫어요 목록·GA의 movie_id)
-  title: string;               // 한국어 제목
-  originalTitle: string;
-  year: number;
-  posterUrl: string;           // 포스터 없는 영화는 서버가 미리 뺌
-  overview: string;            // 줄거리 (번역 실패 시 영어 그대로)
-  runtime: number | null;      // 분, 모르면 null
-  rating: number | null;       // TMDB 평점, 평가 수가 적으면 null
-  voteCount: number;
-};
-
-// 위기 표현일 때: 영화 정보 없이 이것만 보냄 (v0는 recommend, v1은 emotion에서)
-export type CrisisResponse = { ok: true; crisis: true };
-
-// v0 추천 요청 (AI 1번, 방향 묻지 않음)
-export type RecommendRequestV0 = {
-  text: string;                // 사용자 입력 (서버에 저장하지 않음)
-  myOtt: string[];             // 빈 배열 = "상관없어요"
-  skipCrisisCheck?: boolean;   // "괜찮아요, 영화 추천 볼게요"를 누른 뒤 다시 보낼 때
-};
-
-// v1 추천 요청 (1단계 감정 읽기 뒤)
-export type RecommendRequest = {
-  text: string;                // 2단계도 사용자 문장을 보고 말 걸기·후보를 만듦
-  emotion: EmotionId;          // 1단계 결과
-  runtimeMax: number | null;   // 1단계 결과 (상영시간 조건, 분)
-  direction: DirectionId | 'skip'; // 고른 방향, "그냥 골라줘"는 'skip'
-  myOtt: string[];
-  dislikedMovieIds: number[];  // 브라우저 싫어요 목록 (최근 50편)
-  shownMovieIds: number[];     // 이번 세션에서 이미 보여 준 영화 (다시 추천받기용)
-};
-
-export type Provider = {
-  id: string;
-  name: string;
-  type: 'flatrate' | 'free' | 'rent_buy';
-  isMyOtt: boolean;
-  url: string;                 // 서버가 정해진 OTT 주소 형식 안에서만 만듦
-  linkType: 'play' | 'search' | 'detail' | 'tmdb'; // OTT마다 다를 수 있어 여기에 둠
-};
-
-export type RecommendResponse =
-  | {
-      ok: true;
-      crisis?: false;
-      recommendationId: string;
-      emotion: EmotionId;                                // GA용 (v0는 AI가 짐작한 값)
-      direction: DirectionId;                            // GA용 (v0는 AI가 짐작한 값)
-      message: string;                                   // 말 걸기 (AI 문장)
-      movie: Movie & { reason: string; providers: Provider[] }; // reason = 추천 이유 (AI 문장)
-      candidates: {                                      // 고민했던 후보
-        id: number;
-        title: string;
-        skip:                                            // 뺀 이유
-          | { kind: 'ai'; text: string }                 // AI가 쓴 이유 → 그대로 표시
-          | { kind: 'not_on_my_ott' | 'too_long' };      // 필터에서 빠짐 → 화면이 copy.ts 문구로 표시
-      }[];
-      relaxed: { ott: boolean; runtime: boolean };       // 0편이라 조건을 푼 경우 (둘 다 풀 수도 있음)
-      meta: {                                            // 화면이 GA로 그대로 보낼 값
-        latencyMs: number;
-        coldStart: boolean;
-        onMyOtt: boolean;
-        runtimeFilter: boolean;
-        excludedCount: number;                           // 싫어요 목록으로 뺀 후보 수 (v1)
-      };
-    }
-  | CrisisResponse
-  | { ok: false; error: ApiError };
-```
-
-- `relaxed.runtime`이 GA의 `runtime_relaxed` 값이에요.
-- `client_wait_ms`(화면이 기다린 시간)는 서버가 모르니까 화면이 직접 재요.
-- `/api/feedback`, `/api/review`, `/api/click`, `/api/movie/[id]`의 모양은 v1 작업을 시작하기 전에 같은 방식으로 `types/api.ts`에 추가해요. v0에는 필요 없어요.
+- 감정 ID는 11/26 감정 목록이 확정되면 `types/api.ts`에서 좁혀요.
+- v1에서 추가할 것(초안): `/api/emotion`(감정 읽기), 추천 요청에 감정·방향·상영시간 조건·싫어요 목록·이미 본 영화, 응답에 고민했던 후보와 조건 완화 여부(`relaxed`), `/api/feedback`·`/api/review`·`/api/click`·`/api/movie/[id]`.
 - `/api/click`은 화면이 `navigator.sendBeacon`(페이지를 떠나도 끝까지 보내는 브라우저 기능)으로 불러요. 이 요청은 본문 형식이 JSON 헤더 없이 올 수 있어서, 서버는 본문을 글자로 받아 직접 JSON으로 읽어요.
 
 ### 위기 표현 처리
 
 1. 서버는 **AI에 보내기 전에** `lib/server/crisisWords.ts`의 목록으로 입력을 확인해요. 걸리면 AI를 부르지 않고 `{ ok: true, crisis: true }`를 돌려줘요. v1에서는 AI 응답의 `crisis`가 true일 때도 똑같이 돌려줘요. 화면은 둘을 구분하지 않아요.
-2. 화면은 상담 안내(자살예방 상담전화 109)와 "괜찮아요, 영화 추천 볼게요" 버튼을 보여 주고, GA에는 `crisis_shown`만 보내요 (문장·감정 없음). 이 순간은 DB에 저장하지 않아요.
-3. 버튼을 누르면 같은 입력에 `skipCrisisCheck: true`를 붙여 다시 보내요. 이 요청도 요청 제한·입력 검사는 그대로 거쳐요.
+2. 화면은 바로 상담 안내 화면으로 가요. "109에 전화하기"(휴대폰에서 누르면 바로 전화)와 "영화 추천 계속 볼게요" 버튼을 보여 주고, GA에는 `crisis_shown`만 보내요 (문장·감정 없음). 이 순간은 DB에 저장하지 않아요. 문구는 태오님·우현님이 정한 것을 `content/copy.ts`에 둬요.
+3. "영화 추천 계속 볼게요"를 누르면 같은 입력에 `skip_crisis_check: true`를 붙여 다시 보내요. 이 요청도 요청 제한·입력 검사는 그대로 거쳐요.
    - 브라우저가 처음부터 이 값을 붙이면 위기 확인을 건너뛸 수 있어요. 다만 영향을 받는 사람이 본인뿐이라 **일부러 허용해요.**
 4. 그 뒤에는 평소 추천과 똑같이 추천 ID를 받고, 좋아요/싫어요·후기·클릭 기록·GA가 모두 동작해요.
 
+> v1 논의거리: "안내 문구를 먼저 띄우고, 한 번 더 감지되면 상담 안내 화면으로" 바꿀지 PO와 이야기해요. 설계 문서 변경이라 v0는 위 방식 그대로예요.
+
 **위기 단어 목록 (⚙️ 백엔드 담당, v0 전까지)**
 - 백엔드가 단어 초안과 확인 함수를 만들고, PO가 단어를 한 번 검토해요. 놓치면 109 안내가 안 뜨는 안전 기능이라 두 사람이 봐요.
-- 넓게 잡아요. 잘못 걸려도 사용자는 "괜찮아요" 버튼으로 바로 넘어가지만, 놓치면 안내가 아예 안 떠요.
+- 넓게 잡아요. 잘못 걸려도 사용자는 "영화 추천 계속 볼게요" 버튼으로 바로 넘어가지만, 놓치면 안내가 아예 안 떠요.
 - 띄어쓰기 변형에 걸리도록 공백을 빼고 비교해요 (예: "죽고 싶" = "죽고싶").
 
 ### `cold_start` (서버가 막 켜진 뒤 첫 요청인지)
