@@ -68,15 +68,19 @@ feelm/
 │  │  ├─ tmdb.ts                   영화 정보, OTT 제공 여부 조회
 │  │  ├─ recommend.ts              후보 → 내 OTT 필터 → 1편 고르기
 │  │  ├─ db.ts                     Supabase 읽기/쓰기
-│  │  └─ rateLimit.ts              요청 제한 (IP당 분당·하루 횟수, 서비스 하루 상한)
+│  │  ├─ rateLimit.ts              요청 제한 (IP당 분당·하루 횟수, 서비스 하루 상한)
+│  │  ├─ crisisWords.ts            위기 단어 목록 + 확인 함수 (AI 부르기 전에 확인)
+│  │  └─ coldStart.ts              서버 복사본이 새로 뜬 뒤 첫 요청인지 기록
 │  └─ client/                  🎨  API 호출 함수, GA 이벤트 전송
 ├─ types/
 │  └─ api.ts                   🤝  API 요청·응답 모양 (메뉴판)
+├─ tests/                      🎨  Playwright 자동 테스트 (7절)
 ├─ .env.local                  ⚙️  비밀 키 (GitHub에 올리지 않음)
 └─ .env.example                ⚙️  필요한 키 이름 목록 (값은 비워 둠)
 ```
 
-- 화면 파일 이름과 API 이름은 예시예요. 1단계(약속 정하기)에서 확정해요.
+- 화면 파일 이름과 API 이름은 예시예요. 11/25 약속 정하기(5절)에서 확정해요.
+- `/api/emotion`은 v1부터 써요. v0는 `/api/recommend` 하나로 동작해요 (5절).
 - 화면을 몇 페이지로 나눌지는 디자인이 나온 뒤 프론트가 정해요.
 
 ---
@@ -97,31 +101,138 @@ feelm/
 
 ## 5. 작업 순서
 
-| 단계 | 🎨 프론트 | ⚙️ 백엔드 | 🤝 함께 |
+### v0와 v1은 서버 구조가 달라요
+
+| | v0 (11/26 첫 배포) | v1 (11/30 마감) |
+|---|---|---|
+| 사용자가 하는 일 | 한 줄 입력 → 결과 | 한 줄 입력 → **방향 고르기** → 결과 |
+| AI 호출 | 1번 (감정·말 걸기·후보를 한 번에) | 2번 (① 감정 읽기 → ② 추천) |
+| API | `/api/recommend` 하나 | `/api/emotion` + `/api/recommend` |
+
+> **v0 API 방법은 개발 2명이 11/25에 확정해요.** 위 표는 A안(`recommend` 하나로) 기준이에요. B안(v0부터 `emotion` → 짐작 방향으로 바로 `recommend`)을 고르면 AI 호출이 2번이 되므로 설계 문서 "범위 단계" v0 칸도 함께 고쳐요.
+
+### 날짜별 순서
+
+| 날짜 | 🎨 프론트 | ⚙️ 백엔드 | 🤝 함께 |
 |---|---|---|---|
-| ① 약속 정하기 | | | `types/api.ts`에 API별 요청·응답 모양과 오류 코드 작성 |
-| ② 따로 만들기 | 가짜 데이터로 화면 완성 (입력 → 감정 방향 → 연출 → 결과 → 후기) | API가 먼저 **고정된 가짜 응답**을 돌려주게 만들기 → 실제 로직(OpenAI, TMDB, DB)으로 하나씩 교체 | |
-| ③ 연결 | 가짜 데이터를 실제 API 호출로 교체, 오류·시간 초과 화면 연결 | 오류·시간 초과·요청 제한 응답 다듬기 | 미리보기 링크로 같이 테스트 |
-| ④ 배포 | 미리보기 링크로 화면 확인 | Vercel 환경변수 등록, 함수 지역을 Supabase와 가까운 곳으로 설정 | main에 머지하면 자동 배포 |
+| **11/25(수) 오전** | Next.js 프로젝트 생성, `.gitignore`에 `.env*.local` 확인, Vercel 연결 | Supabase 테이블 생성, 환경변수 등록 | `types/api.ts` v0·v1 모양, 오류 코드, 위기 응답 확정 |
+| **11/25(수) 오후** | 가짜 데이터로 입력·결과 화면 | **고정된 가짜 응답** API 배포 | 미리보기 링크에서 가짜 응답으로 흐름 연결 확인 |
+| **11/26(목) 오전** | 실제 API 연결, 오류 화면, GA 핵심 이벤트 | 실제 AI·TMDB 연결 + **v0 최소 안전장치** | |
+| **11/26(목) 오후** | 미리보기 링크로 화면 확인 | 추천 10건으로 모델 비교 (품질 + 호출 시간) | **v0 main 머지 → 배포**, 배포 주소에서 끝까지 동작 확인 |
+| 11/27(금) | Playwright 안정성 테스트 (7절) | v1 #1 전체 안전장치, `/api/emotion` 분리 | |
+| 11/30(월) | 마감 전 Playwright 전체 확인, GA DebugView 확인 | | **v1 마감 배포** |
+
+- **v0 최소 안전장치**: 빈 입력·300자 초과 거절, 위기 단어 확인 + 109 안내, IP당 분당 20회·하루 100회, 서비스 하루 상한. 11/26에 마케터가 배포 주소를 공개로 공유하기 때문에 **v0에 반드시 넣어요** (설계 문서 "범위 단계").
+- 배포 단계에서는 Vercel 환경변수를 등록하고, 함수 지역을 Supabase와 가까운 곳으로 맞춰요.
 
 **왜 백엔드가 가짜 응답부터 만드나요?**
-프론트가 실제 API 주소로 일찍 연결해 볼 수 있어서, ③ 연결 단계에서 생길 문제가 줄어들어요.
+프론트가 실제 API 주소로 일찍 연결해 볼 수 있어서, 연결 단계에서 생길 문제가 줄어들어요.
 
-### `types/api.ts` 예시
+### 오류 코드 (설계 문서 기준, 모든 API 공통)
+
+| 코드 | 언제 | 화면 문구 (설계 문서 예시) |
+|---|---|---|
+| `invalid_input` | 입력이 비었거나 300자 초과 | (디자인팀 문구) |
+| `rate_limited` | IP당 분당 20회·하루 100회 초과 | "잠깐 쉬었다가 다시 해 주세요" |
+| `daily_cap` | 서비스 전체 하루 상한 도달 | "오늘은 추천을 쉬어요" |
+| `budget_exhausted` | OpenAI 충전금 소진 (결제·크레딧 오류) | "오늘은 추천을 쉬어요" |
+| `timeout` | 서버 전체 15초 초과 | "지금 조금 느려요, 다시 해 볼까요?" |
+| `ai_invalid` | AI 응답 형식 오류 (1회 재시도 후에도) | 오류 화면 + 다시 시도 |
+| `no_provider` | 국내 OTT에 볼 수 있는 곳이 아예 없음 | "지금은 볼 수 있는 곳이 없어요" + 다시 추천받기 |
+
+### `types/api.ts` 예시 (모양만 예시, 11/25에 확정)
+
+GA로 보낼 값 중 `latency_ms`, `cold_start`, `on_my_ott` 같은 값은 **서버만 알아요.** 그래서 응답의 `meta`에 담아 보내고, 화면은 그 값을 그대로 GA로 보내요.
 
 ```ts
-// 2단계: 추천 요청 (모양만 예시, ① 단계에서 확정)
+export type ApiError =
+  | 'invalid_input'
+  | 'rate_limited'
+  | 'daily_cap'
+  | 'budget_exhausted'
+  | 'timeout'
+  | 'ai_invalid'
+  | 'no_provider';
+
+// 위기 표현일 때: 영화 정보 없이 이것만 보냄 (v0는 recommend, v1은 emotion에서)
+export type CrisisResponse = { ok: true; crisis: true };
+
+// v0 추천 요청 (AI 1번, 방향 묻지 않음)
+export type RecommendRequestV0 = {
+  text: string;                // 사용자 입력 (서버에 저장하지 않음)
+  myOtt: string[];             // 빈 배열 = "상관없어요"
+  skipCrisisCheck?: boolean;   // "괜찮아요, 영화 추천 볼게요"를 누른 뒤 다시 보낼 때
+};
+
+// v1 추천 요청 (1단계 감정 읽기 뒤)
 export type RecommendRequest = {
-  emotion: string;          // 1단계에서 받은 감정
-  direction: string;        // 사용자가 고른 방향
-  myOtt: string[];          // 내 OTT 목록
-  dislikedMovieIds: number[]; // 싫어요한 영화 (다시 추천하지 않기)
+  text: string;                // 2단계도 사용자 문장을 보고 말 걸기·후보를 만듦
+  emotion: string;             // 1단계 결과
+  runtimeMax: number | null;   // 1단계 결과 (상영시간 조건, 분)
+  direction: string | 'skip';  // 고른 방향, "그냥 골라줘"는 'skip'
+  myOtt: string[];
+  dislikedMovieIds: number[];  // 브라우저 싫어요 목록 (최근 50편)
+  shownMovieIds: number[];     // 이번 세션에서 이미 보여 준 영화 (다시 추천받기용)
+};
+
+export type Provider = {
+  id: string;
+  name: string;
+  type: 'flatrate' | 'free' | 'rent_buy';
+  isMyOtt: boolean;
+  url: string;                 // 서버가 정해진 OTT 주소 형식 안에서만 만듦
+  linkType: 'play' | 'search' | 'detail' | 'tmdb'; // OTT마다 다를 수 있어 여기에 둠
 };
 
 export type RecommendResponse =
-  | { ok: true; recommendationId: string; movie: Movie; candidates: Movie[] }
-  | { ok: false; error: 'rate_limited' | 'daily_cap' | 'timeout' | 'no_result' };
+  | {
+      ok: true;
+      crisis?: false;
+      recommendationId: string;
+      message: string;                                   // 말 걸기
+      movie: Movie & { reason: string; providers: Provider[] };
+      candidates: { title: string; skipReason: string }[]; // 고민했던 후보
+      relaxed: { ott: boolean; runtime: boolean };       // 0편이라 조건을 푼 경우 (둘 다 풀 수도 있음)
+      meta: {                                            // 화면이 GA로 그대로 보낼 값
+        latencyMs: number;
+        coldStart: boolean;
+        onMyOtt: boolean;
+        runtimeFilter: boolean;
+        excludedCount: number;                           // 싫어요 목록으로 뺀 후보 수 (v1)
+      };
+    }
+  | CrisisResponse
+  | { ok: false; error: ApiError };
 ```
+
+- `relaxed.runtime`이 GA의 `runtime_relaxed` 값이에요.
+- `client_wait_ms`(화면이 기다린 시간)는 서버가 모르니까 화면이 직접 재요.
+
+### 위기 표현 처리
+
+1. 서버는 **AI에 보내기 전에** `lib/server/crisisWords.ts`의 목록으로 입력을 확인해요. 걸리면 AI를 부르지 않고 `{ ok: true, crisis: true }`를 돌려줘요. v1에서는 AI 응답의 `crisis`가 true일 때도 똑같이 돌려줘요. 화면은 둘을 구분하지 않아요.
+2. 화면은 상담 안내(자살예방 상담전화 109)와 "괜찮아요, 영화 추천 볼게요" 버튼을 보여 주고, GA에는 `crisis_shown`만 보내요 (문장·감정 없음). 이 순간은 DB에 저장하지 않아요.
+3. 버튼을 누르면 같은 입력에 `skipCrisisCheck: true`를 붙여 다시 보내요. 이 요청도 요청 제한·입력 검사는 그대로 거쳐요.
+   - 브라우저가 처음부터 이 값을 붙이면 위기 확인을 건너뛸 수 있어요. 다만 영향을 받는 사람이 본인뿐이라 **일부러 허용해요.**
+4. 그 뒤에는 평소 추천과 똑같이 추천 ID를 받고, 좋아요/싫어요·후기·클릭 기록·GA가 모두 동작해요.
+
+> 위기 단어 목록을 누가 만들지 아직 정하지 않았어요. v0 최소 안전장치에 들어가므로 **11/25에 담당을 정해요.**
+
+### `cold_start` (서버가 막 켜진 뒤 첫 요청인지)
+
+Vercel은 요청이 몰리면 서버 복사본(인스턴스)을 여러 개 띄웠다가 지워요. 그래서 `cold_start`의 뜻은 **"이 복사본이 새로 뜬 뒤 첫 요청"**이에요. 파일 맨 위 변수로 기억해요.
+
+```ts
+// lib/server/coldStart.ts — 복사본마다 처음 한 번만 true
+let firstRequest = true;
+export function takeColdStart() {
+  const value = firstRequest;
+  firstRequest = false;
+  return value;
+}
+```
+
+- 첫 화면이 열리면 서버에 가벼운 깨우기 요청을 1번 보내는 것(설계 문서 추천 흐름 0번)은 그대로 둬요. 코드가 짧고 해가 없어요.
 
 ---
 
@@ -140,7 +251,22 @@ export type RecommendResponse =
 
 ---
 
-## 7. Git 작업 방식
+## 7. 테스트 (Playwright, 🎨 프론트 담당)
+
+설계 문서에서 자동 테스트는 민주 담당이에요. 테스트 파일은 `tests/`에 둬요.
+
+| 언제 | 무엇을 테스트 |
+|---|---|
+| 배포 전마다 | 핵심 흐름: 입력 → (방향) → 결과 → 보러 가기 |
+| 11/27 안정성 체크 | 빈 입력, 300자 초과, 서버 오류, 시간 초과, 빈 화면(포스터·줄거리 없음 등), 오류 코드별 화면, 위기 안내 화면 |
+| v1 | 같은 브라우저에서 싫어요한 영화가 추천·"고민했던 후보"에 다시 안 나오는지 |
+| 11/30 마감 전 | 전체 흐름 + GA DebugView로 이벤트 확인 |
+
+- Playwright의 `page.route`로 서버 응답을 가짜로 바꿔 끼우면, 백엔드가 완성되기 전에도 오류 화면 테스트를 만들 수 있어요.
+
+---
+
+## 8. Git 작업 방식
 
 기본 규칙은 [CONTRIBUTING.md](../../CONTRIBUTING.md)를 따라요. 개발에서 추가로 지킬 것만 적어요.
 
