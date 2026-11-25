@@ -20,8 +20,28 @@ export type ErrorResponse = { ok: false; error: ApiError };
 // ── OTT ID (B2: 영어 ID로 주고받음, TMDB 숫자와 바꾸는 표는 서버가 가짐) ──
 export type OttId = 'netflix' | 'tving' | 'coupang' | 'disney' | 'wavve' | 'watcha';
 
-// 감정 ID는 11/26 감정 목록 확정 때 좁힘. 그전에는 글자로 둠.
-export type EmotionId = string;
+// ── 감정·방향 ID (태오 시트 "FEELM 감정·방향 값 목록" 2026-11-25 기준) ──
+// 영어 값은 서버·화면·GA가 주고받는 값이라 철자를 시트와 똑같이 유지한다.
+// 한글(감정 이름·"지금 마음이 ○○" 문구·방향 칩 문구)은 content/copy.ts에 이 ID를 열쇠로 둔다.
+export const EMOTIONS = ['sad', 'tired', 'anxious', 'angry', 'lonely', 'listless', 'excited', 'happy'] as const;
+export type EmotionId = (typeof EMOTIONS)[number];
+
+// GA direction 값. comfort·thrill은 감정마다 칩 문구가 다르지만 GA에선 하나로 묶고,
+// 필요하면 함께 보내는 emotion으로 나눠 본다(서영 확인). AI에도 감정을 같이 넘겨 뜻을 구분한다.
+export const DIRECTIONS = ['cry', 'comfort', 'shift', 'stay', 'rest', 'energy', 'laugh', 'thrill', 'vent', 'think'] as const;
+export type DirectionId = (typeof DIRECTIONS)[number];
+
+// 감정별 방향 칩(화면에 보이는 순서) + "그냥 골라 주세요"이고 AI 짐작도 없을 때 쓰는 기본 방향
+export const EMOTION_DIRECTIONS: Record<EmotionId, { options: DirectionId[]; default: DirectionId }> = {
+  sad:      { options: ['cry', 'comfort', 'shift', 'stay'], default: 'comfort' },
+  tired:    { options: ['rest', 'energy', 'laugh'],         default: 'rest' },
+  anxious:  { options: ['comfort', 'thrill', 'energy'],     default: 'comfort' },
+  angry:    { options: ['vent', 'laugh', 'comfort'],        default: 'vent' },
+  lonely:   { options: ['comfort', 'cry', 'laugh', 'stay'], default: 'comfort' },
+  listless: { options: ['rest', 'energy', 'thrill'],        default: 'rest' },
+  excited:  { options: ['stay', 'thrill', 'laugh'],         default: 'stay' },
+  happy:    { options: ['thrill', 'laugh', 'think'],        default: 'thrill' },
+};
 
 // ── v0 추천 요청: POST /api/recommend ─────────────────────
 export type RecommendRequestV0 = {
