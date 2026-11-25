@@ -46,16 +46,21 @@ feelm을 **어떻게 만들고, 어떻게 나눠서 일할지** 정리한 문서
 
 ## 3. 폴더 구조와 담당
 
-🎨 프론트 · ⚙️ 백엔드 · 🤝 공동
+담당자 기준은 [CLAUDE.md §2 파일 주인](../../CLAUDE.md)이 원본이에요. 이 그림은 개발자가 보기 쉽게 펼친 것이고, 다르면 CLAUDE.md를 따라요.
+
+⚙️ 동훈(서버) · 🎨 민주(화면) · 🖌️ 태오(디자인) · 📣 서영(마케터) · 📋 우현(PO) · 🤝 같이 쓰는 파일
 
 ```
 feelm/
 ├─ app/
+│  ├─ layout.tsx               🎨  모든 화면 공통 틀 (GA 스크립트 등)
 │  ├─ page.tsx                 🎨  첫 화면 (OTT 선택, 입력, 감정 방향 묻기, 과정 연출)
 │  ├─ result/page.tsx          🎨  결과 화면
 │  ├─ review/page.tsx          🎨  "보고 나니 어때?" 후기 화면
 │  ├─ components/              🎨  버튼, 카드, 연출 등 화면 조각
+│  ├─ globals.css              🖌️  색·글꼴·여백 변수
 │  └─ api/                     ⚙️  API 주소 (입구 역할만, 로직은 lib/server로)
+│     ├─ warm/route.ts             서버 미리 깨우기 (첫 화면이 열릴 때 1번)
 │     ├─ emotion/route.ts          1단계: 감정 읽기
 │     ├─ recommend/route.ts        2단계: 추천 1편 + 고민했던 후보
 │     ├─ movie/[id]/route.ts       후기 요약·줄거리 번역 (따로 받아 채우기)
@@ -73,29 +78,40 @@ feelm/
 │  │  └─ coldStart.ts              서버 복사본이 새로 뜬 뒤 첫 요청인지 기록
 │  └─ client/                  🎨  API 호출 함수, GA 이벤트 전송
 ├─ types/
-│  └─ api.ts                   🤝  API 요청·응답 모양 (메뉴판)
+│  └─ api.ts                   🤝  API 요청·응답 모양, 오류 코드, 감정·방향 ID, GA 이벤트 이름 (동훈·민주)
+├─ content/
+│  └─ copy.ts                  🤝  화면 문구(🖌️ 태오 구역) · 소개 문구(📣 서영 구역)
+├─ public/images/              🖌️  이미지
+├─ supabase/                   ⚙️  DB 표 정의
 ├─ tests/                      🎨  Playwright 자동 테스트 (7절)
-├─ .env.local                  ⚙️  비밀 키 (GitHub에 올리지 않음)
-└─ .env.example                ⚙️  필요한 키 이름 목록 (값은 비워 둠)
+├─ docs/                       📋  설계 문서, 이 가이드 (docs/marketing/은 📣)
+├─ package.json                🤝  패키지 목록 (lock 파일과 함께, 따로 PR)
+├─ .env.example                📋  필요한 키 이름 목록 (값은 비워 둠)
+└─ .env.local                  각자  내 컴퓨터의 비밀 키 (깃에 안 올라감)
 ```
 
 - 화면 파일 이름과 API 이름은 예시예요. 11/25 약속 정하기(5절)에서 확정해요.
-- `/api/emotion`은 v1부터 써요. v0는 `/api/recommend` 하나로 동작해요 (5절).
+- `/api/emotion`은 v1부터 써요. v0는 `/api/warm`과 `/api/recommend`만 써요 (5절).
 - 화면을 몇 페이지로 나눌지는 디자인이 나온 뒤 프론트가 정해요.
 
 ---
 
 ## 4. 팀 규칙
 
-1. **화면은 `app/api/`를 통해서만 서버와 대화해요.**
-   Next.js의 Server Actions(화면 코드에서 서버 함수를 바로 부르는 기능)는 쓰지 않아요. 프론트와 백엔드의 경계가 흐려지기 때문이에요.
-2. **`lib/server/`의 모든 파일 맨 위에 `import 'server-only'`를 넣어요.**
-   화면 코드가 실수로 이 파일을 불러오면 빌드가 실패해요. 비밀 키가 브라우저로 새는 걸 막아 줘요.
-3. **비밀 키 이름에는 `NEXT_PUBLIC_`을 붙이지 않아요.**
-   이 말이 붙은 값은 브라우저에 그대로 보여요. GA 측정 ID처럼 공개돼도 괜찮은 값에만 붙여요.
-4. **`types/api.ts`를 바꾸는 PR은 상대 개발자가 꼭 확인해요.**
-   두 사람이 같이 건드리는 파일은 이것 하나뿐이에요.
-5. **브라우저는 Supabase에 직접 접근하지 않아요.** 모든 DB 읽기·쓰기는 `app/api/`를 거쳐요. (설계 문서 보안 규칙)
+규칙의 원본은 [CLAUDE.md §2·§3](../../CLAUDE.md)이에요. 여기서는 프론트·백엔드 협업에 필요한 것만 이유와 함께 요약해요.
+
+1. **화면은 `app/api/`를 통해서만 서버와 대화해요.** Server Actions(화면 코드에서 서버 함수를 바로 부르는 기능)는 쓰지 않아요. 프론트와 백엔드의 경계가 흐려지기 때문이에요.
+2. **`lib/server/` 파일 맨 위에 `import "server-only";`를 넣어요.** 화면 코드가 실수로 이 파일을 불러오면 빌드가 실패해서, 비밀 키가 브라우저로 새는 걸 막아 줘요.
+3. **비밀 키 이름에는 `NEXT_PUBLIC_`을 붙이지 않아요.** 붙은 값은 브라우저에 그대로 보여요.
+4. **브라우저는 Supabase에 직접 접근하지 않아요.** 모든 DB 읽기·쓰기는 `app/api/`를 거쳐요.
+5. **같이 쓰는 파일은 그 파일만 바꾸는 작은 PR로 따로 올려요.**
+   - `types/api.ts`: 한 사람이 PR을 올리면 다른 한 사람이 확인해요. 동훈·민주 둘 다 확인한 뒤 머지해요.
+   - `package.json`·`package-lock.json`: 패키지 추가·삭제만 담은 PR로, 두 파일을 함께 커밋해요.
+   - `content/copy.ts`: 태오·서영 담당이에요. 개발자는 고치지 않아요 (아래 6번).
+6. **화면에 보이는 문구는 `content/copy.ts`에서 가져와요.**
+   - 화면 코드(민주)는 문구를 직접 쓰지 않아요. 오류 안내, 109 안내, 버튼 글자도 마찬가지예요.
+   - 서버(동훈)도 화면 문구를 만들어 보내지 않아요. **코드값**(`error: 'rate_limited'`, `relaxed.ott: true`)만 보내고, 화면이 그 코드에 맞는 문구를 `copy.ts`에서 골라요. 서버가 보내는 문장은 AI가 만든 문장(말 걸기, 추천 이유)뿐이에요.
+   - 새 문구가 필요하면 태오에게 키 이름(예: `error.rate_limited`)을 요청해요. 기다리지 않도록 **11/25에 오류 코드 7개와 위기 안내 키를 먼저 만들어 달라고** 부탁해요.
 
 ---
 
@@ -115,13 +131,14 @@ feelm/
 
 | 날짜 | 🎨 프론트 | ⚙️ 백엔드 | 🤝 함께 |
 |---|---|---|---|
-| **11/25(수) 오전** | Next.js 프로젝트 생성, `.gitignore`에 `.env*.local` 확인, Vercel 연결 | Supabase 테이블 생성, 환경변수 등록 | `types/api.ts` v0·v1 모양, 오류 코드, 위기 응답 확정 |
+| **11/25(수) 오전** | Next.js 프로젝트 생성 PR(뼈대만, 아래 참고), Vercel 연결 | Supabase 테이블 생성, 환경변수 등록 | `types/api.ts` v0·v1 모양, 오류 코드, 위기 응답 확정 → 뼈대 PR 다음에 작은 PR로 |
 | **11/25(수) 오후** | 가짜 데이터로 입력·결과 화면 | **고정된 가짜 응답** API 배포 | 미리보기 링크에서 가짜 응답으로 흐름 연결 확인 |
 | **11/26(목) 오전** | 실제 API 연결, 오류 화면, GA 핵심 이벤트 | 실제 AI·TMDB 연결 + **v0 최소 안전장치** | |
 | **11/26(목) 오후** | 미리보기 링크로 화면 확인 | 추천 10건으로 모델 비교 (품질 + 호출 시간) | **v0 main 머지 → 배포**, 배포 주소에서 끝까지 동작 확인 |
 | 11/27(금) | Playwright 안정성 테스트 (7절) | v1 #1 전체 안전장치, `/api/emotion` 분리 | |
 | 11/30(월) | 마감 전 Playwright 전체 확인, GA DebugView 확인 | | **v1 마감 배포** |
 
+- **Next.js 뼈대 PR은 한 번만 있는 예외예요.** 프로젝트를 만드는 명령(`create-next-app`)은 `package.json`, `app/layout.tsx`, `app/page.tsx`, `app/globals.css`(태오 담당), `.gitignore`(PO 담당)를 한꺼번에 만들어요. 그래서 민주가 팀 채팅에 먼저 알리고, 다른 기능 없이 **뼈대만 담은 PR을 가장 먼저** 머지해요. 이때 `.gitignore`는 새로 만들어진 것으로 덮어쓰지 말고 main에 있는 것을 그대로 둬요. 다른 사람은 이 PR이 머지된 뒤에 브랜치를 만들어요.
 - **v0 최소 안전장치**: 빈 입력·300자 초과 거절, 위기 단어 확인 + 109 안내, IP당 분당 20회·하루 100회, 서비스 하루 상한. 11/26에 마케터가 배포 주소를 공개로 공유하기 때문에 **v0에 반드시 넣어요** (설계 문서 "범위 단계").
 - 배포 단계에서는 Vercel 환경변수를 등록하고, 함수 지역을 Supabase와 가까운 곳으로 맞춰요.
 
@@ -130,15 +147,20 @@ feelm/
 
 ### 오류 코드 (설계 문서 기준, 모든 API 공통)
 
-| 코드 | 언제 | 화면 문구 (설계 문서 예시) |
-|---|---|---|
-| `invalid_input` | 입력이 비었거나 300자 초과 | (디자인팀 문구) |
-| `rate_limited` | IP당 분당 20회·하루 100회 초과 | "잠깐 쉬었다가 다시 해 주세요" |
-| `daily_cap` | 서비스 전체 하루 상한 도달 | "오늘은 추천을 쉬어요" |
-| `budget_exhausted` | OpenAI 충전금 소진 (결제·크레딧 오류) | "오늘은 추천을 쉬어요" |
-| `timeout` | 서버 전체 15초 초과 | "지금 조금 느려요, 다시 해 볼까요?" |
-| `ai_invalid` | AI 응답 형식 오류 (1회 재시도 후에도) | 오류 화면 + 다시 시도 |
-| `no_provider` | 국내 OTT에 볼 수 있는 곳이 아예 없음 | "지금은 볼 수 있는 곳이 없어요" + 다시 추천받기 |
+| 코드 | 언제 | HTTP 상태 | 화면 문구 (설계 문서 예시, 확정은 `copy.ts`) |
+|---|---|---|---|
+| `invalid_input` | 입력이 비었거나 300자 초과 | 400 | (디자인팀 문구) |
+| `rate_limited` | IP당 분당 20회·하루 100회 초과 | 429 | "잠깐 쉬었다가 다시 해 주세요" |
+| `daily_cap` | 서비스 전체 하루 상한 도달 | 429 | "오늘은 추천을 쉬어요" |
+| `budget_exhausted` | OpenAI 충전금 소진 (결제·크레딧 오류) | 503 | "오늘은 추천을 쉬어요" |
+| `timeout` | 서버 전체 15초 초과 | 504 | "지금 조금 느려요, 다시 해 볼까요?" |
+| `ai_invalid` | AI 응답 형식 오류 (1회 재시도 후에도) | 502 | 오류 화면 + 다시 시도 |
+| `no_provider` | 국내 OTT에 볼 수 있는 곳이 아예 없음 | 200 | "지금은 볼 수 있는 곳이 없어요" + 다시 추천받기 |
+
+**서버와 화면의 약속**
+- 서버는 오류일 때도 **항상 JSON**(`{ ok: false, error }`)을 보내요. 화면은 HTTP 상태가 아니라 `error` 값을 보고 문구를 골라요.
+- 그래도 JSON이 아닌 응답이 올 수 있어요(Vercel 함수가 강제로 끊기거나 네트워크가 끊긴 경우). 화면은 이럴 때 `timeout`과 같은 화면을 보여 줘요.
+- 화면은 요청을 **20초**가 지나면 스스로 끊어요(서버 15초 + 여유). 사용자가 끝없이 기다리지 않게 하려는 거예요.
 
 ### `types/api.ts` 예시 (모양만 예시, 11/25에 확정)
 
@@ -154,6 +176,24 @@ export type ApiError =
   | 'ai_invalid'
   | 'no_provider';
 
+// 감정·방향은 화면 문구가 아니라 ID로 주고받아요. 한국어 이름은 content/copy.ts에 있어요.
+// 실제 목록은 11/26 감정 목록·방향 칩 확정 때 채워요.
+export type EmotionId = 'tired' | 'sad' | 'anxious' /* ... 8개 */;
+export type DirectionId = string; // 감정별 방향 칩 ID (11/26 확정)
+
+// 결과 화면에 필요한 영화 정보 (TMDB에서 서버가 모아 줌)
+export type Movie = {
+  id: number;                  // TMDB 영화 ID (싫어요 목록·GA의 movie_id)
+  title: string;               // 한국어 제목
+  originalTitle: string;
+  year: number;
+  posterUrl: string;           // 포스터 없는 영화는 서버가 미리 뺌
+  overview: string;            // 줄거리 (번역 실패 시 영어 그대로)
+  runtime: number | null;      // 분, 모르면 null
+  rating: number | null;       // TMDB 평점, 평가 수가 적으면 null
+  voteCount: number;
+};
+
 // 위기 표현일 때: 영화 정보 없이 이것만 보냄 (v0는 recommend, v1은 emotion에서)
 export type CrisisResponse = { ok: true; crisis: true };
 
@@ -167,9 +207,9 @@ export type RecommendRequestV0 = {
 // v1 추천 요청 (1단계 감정 읽기 뒤)
 export type RecommendRequest = {
   text: string;                // 2단계도 사용자 문장을 보고 말 걸기·후보를 만듦
-  emotion: string;             // 1단계 결과
+  emotion: EmotionId;          // 1단계 결과
   runtimeMax: number | null;   // 1단계 결과 (상영시간 조건, 분)
-  direction: string | 'skip';  // 고른 방향, "그냥 골라줘"는 'skip'
+  direction: DirectionId | 'skip'; // 고른 방향, "그냥 골라줘"는 'skip'
   myOtt: string[];
   dislikedMovieIds: number[];  // 브라우저 싫어요 목록 (최근 50편)
   shownMovieIds: number[];     // 이번 세션에서 이미 보여 준 영화 (다시 추천받기용)
@@ -189,9 +229,17 @@ export type RecommendResponse =
       ok: true;
       crisis?: false;
       recommendationId: string;
-      message: string;                                   // 말 걸기
-      movie: Movie & { reason: string; providers: Provider[] };
-      candidates: { title: string; skipReason: string }[]; // 고민했던 후보
+      emotion: EmotionId;                                // GA용 (v0는 AI가 짐작한 값)
+      direction: DirectionId;                            // GA용 (v0는 AI가 짐작한 값)
+      message: string;                                   // 말 걸기 (AI 문장)
+      movie: Movie & { reason: string; providers: Provider[] }; // reason = 추천 이유 (AI 문장)
+      candidates: {                                      // 고민했던 후보
+        id: number;
+        title: string;
+        skip:                                            // 뺀 이유
+          | { kind: 'ai'; text: string }                 // AI가 쓴 이유 → 그대로 표시
+          | { kind: 'not_on_my_ott' | 'too_long' };      // 필터에서 빠짐 → 화면이 copy.ts 문구로 표시
+      }[];
       relaxed: { ott: boolean; runtime: boolean };       // 0편이라 조건을 푼 경우 (둘 다 풀 수도 있음)
       meta: {                                            // 화면이 GA로 그대로 보낼 값
         latencyMs: number;
@@ -207,6 +255,8 @@ export type RecommendResponse =
 
 - `relaxed.runtime`이 GA의 `runtime_relaxed` 값이에요.
 - `client_wait_ms`(화면이 기다린 시간)는 서버가 모르니까 화면이 직접 재요.
+- `/api/feedback`, `/api/review`, `/api/click`, `/api/movie/[id]`의 모양은 v1 작업을 시작하기 전에 같은 방식으로 `types/api.ts`에 추가해요. v0에는 필요 없어요.
+- `/api/click`은 화면이 `navigator.sendBeacon`(페이지를 떠나도 끝까지 보내는 브라우저 기능)으로 불러요. 이 요청은 본문 형식이 JSON 헤더 없이 올 수 있어서, 서버는 본문을 글자로 받아 직접 JSON으로 읽어요.
 
 ### 위기 표현 처리
 
@@ -247,9 +297,12 @@ export function takeColdStart() {
 | `TMDB_API_KEY` | 영화 정보 | ❌ 절대 안 됨 |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | DB | ❌ 절대 안 됨 |
 | `NEXT_PUBLIC_GA_ID` | GA4 이벤트 | ⭕ 괜찮음 |
+| `NEXT_PUBLIC_APP_VERSION` | 모든 GA 이벤트의 `app_version` (`v0` → `v1-dev` → `v1`) | ⭕ 괜찮음 |
 
-- 내 컴퓨터: `.env.local` 파일에 넣어요. 지금 `.gitignore`에는 `.env`만 있어서, Next.js 프로젝트를 만들 때 `.env*.local`도 들어갔는지 꼭 확인해요.
+- 내 컴퓨터: `.env.example`을 `.env.local`로 복사해서 값을 채워요. `.env.local`은 `.gitignore`에 들어 있어서 깃에 올라가지 않아요.
 - 배포: Vercel 프로젝트 설정 → Environment Variables에 등록해요.
+- `.env.example`(키 이름 목록)은 PO 담당 파일이에요. 새 키가 필요하면 PR "요청" 칸에 적어요.
+- `app_version`은 화면 코드에 직접 쓰지 않고 이 값을 읽어요. 설계 문서 규칙(11/26 `v0`, 11/27~29 `v1-dev`, 11/30부터 `v1`)에 맞춰 Vercel에서 값을 바꾸고 다시 배포해요.
 - 키를 실수로 커밋했다면 지워도 기록에 남아요. **바로 팀에 알리고 키를 새로 발급**받아요.
 
 ---
@@ -271,8 +324,8 @@ export function takeColdStart() {
 
 ## 8. Git 작업 방식
 
-기본 규칙은 [CONTRIBUTING.md](../../CONTRIBUTING.md)를 따라요. 개발에서 추가로 지킬 것만 적어요.
+순서와 규칙은 [CONTRIBUTING.md](../../CONTRIBUTING.md)를 따라요 (브랜치 이름, push 전에 main 합치기와 `npm run build`, PR 3칸, Squash 머지). 개발자 둘이 특히 챙길 것만 적어요.
 
-- 기능마다 브랜치를 만들어요. 예: `feature/recommend-api`(백엔드), `feature/result-page`(프론트)
-- 담당 폴더가 나뉘어 있어서 충돌은 거의 `types/api.ts`에서만 생겨요.
+- 브랜치 예: `feature/recommend-api`(동훈), `feature/result-page`(민주)
+- 충돌은 같이 쓰는 파일(`types/api.ts`, `package.json`·lock 파일, `content/copy.ts`)에서 나요. 그래서 이 파일들은 작은 PR로 **먼저** 머지하고, 머지 알림을 보면 바로 main을 받아요.
 - PR을 올리면 Vercel 미리보기 링크가 PR에 자동으로 달려요. 리뷰할 때 그 링크로 직접 눌러 보세요.
