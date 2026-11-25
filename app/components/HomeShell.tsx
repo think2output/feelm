@@ -101,7 +101,7 @@ export default function HomeShell() {
           return;
         }
         if (res.crisis) {
-          track("crisis_shown"); // 문장·감정 없이 이벤트만
+          // 위기 안내가 떴다는 사실은 GA로 보내지 않는다. 서버가 하루 합계로만 센다 (측정 계획서 4-4)
           swap(() => setPhase("crisis"));
           return;
         }
