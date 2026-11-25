@@ -1,0 +1,12 @@
+# 줄바꿈 방식 통일 (윈도우·맥이 섞여도 "줄 전체가 바뀐 것"처럼 보이는 충돌 방지)
+* text=auto eol=lf
+
+# 이미지·글꼴은 그대로 두기
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
