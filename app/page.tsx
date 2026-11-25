@@ -1,4 +1,6 @@
-// 첫 화면 (OTT 선택, 입력, 감정 방향 묻기, 과정 연출). 뼈대 단계라 비워 둔다.
+import HomeShell from "./components/HomeShell";
+
+// 첫 화면 (내 OTT 선택, 입력, 읽는 중, 상담 안내·오류). 화면 상태는 HomeShell이 들고 있다.
 export default function Home() {
-  return <main className="flex flex-1 items-center justify-center">feelm</main>;
+  return <HomeShell />;
 }
