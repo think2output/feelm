@@ -1,0 +1,49 @@
+/* 첫 화면의 움직임 (v1 시안에서 옮겨 옴). transform·opacity·scale만 써서 가볍게 움직인다.
+   색·글꼴·이징 변수는 app/globals.css의 것을 그대로 쓴다. */
+
+/* 떠오름: 내용이 아래에서 올라오며 나타난다. 순서는 --rise-delay로 준다 */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.home-rise {
+  animation: rise 0.7s var(--ease-out-expo) var(--rise-delay, 0s) both;
+}
+
+/* 누르는 반응: 누르는 곳은 모두 같은 크기·같은 시간으로 살짝 눌린다 */
+.home-press {
+  transition-property: color, background-color, border-color, opacity, scale;
+  transition-duration: 160ms;
+  transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.home-press:active {
+  scale: 0.97;
+}
+
+/* 오브 뒤의 빛 번짐. blur 필터 대신 방사형 그라데이션을 써서 가장자리가 네모로 끊기지 않는다 */
+.home-glow {
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--color-ember) 20%, transparent) 0%,
+    color-mix(in srgb, var(--color-ember) 9%, transparent) 45%,
+    transparent 100%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-rise {
+    animation: none;
+  }
+
+  .home-press:active {
+    scale: 1;
+  }
+}
