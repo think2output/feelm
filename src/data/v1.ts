@@ -121,6 +121,24 @@ export const EMOTIONS: Emotion[] = [
   },
 ];
 
+// 힘든 마음이 느껴지는 글(위기 표현)일 때 영화보다 먼저 보여 주는 안내. PRD "위기 표현 처리".
+// 문구 방향(2026-11-25, 우현과 논의): 상태를 단정하지 않고, 지시하지 않고, 짧게. 안내하는 곳은 109 하나.
+// 두 번째 버튼은 "영화 추천 계속 볼게요"로 먼저 잡았다(사용자 입으로 "괜찮아요"라고 말하게 하지 않는다).
+// 109의 운영 시간·비용은 공식 안내를 확인한 뒤에 넣는다.
+export const CRISIS = {
+  title: "오늘 마음이 많이 무거웠나 봐요.",
+  body: "영화보다 먼저, 이야기를 들어 줄 곳을 알려 드리고 싶어요. 자살예방 상담전화 109예요.",
+  call: "109에 전화하기",
+  pcHint: "휴대폰으로 109를 누르면 연결돼요.",
+  next: "영화 추천 계속 볼게요",
+};
+
+// 시안에서는 문장 속 단어로 흉내만 낸다. 실제로는 서버의 AI가 crisis 여부를 돌려준다
+const CRISIS_WORDS = ["죽고 싶", "죽고싶", "사라지고 싶", "자살", "자해", "살기 싫"];
+export function isCrisis(text: string) {
+  return CRISIS_WORDS.some((w) => text.includes(w));
+}
+
 // 예시 데이터라 어떤 문장이든 읽지 못하면 '지침'으로 본다
 export function readEmotion(text: string): { emotion: Emotion; keywords: string[]; guess: string | null } {
   const emotion = EMOTIONS.find((e) => e.words.some((w) => text.includes(w))) ?? EMOTIONS[1];

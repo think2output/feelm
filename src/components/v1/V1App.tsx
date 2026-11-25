@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Phone } from "lucide-react";
 import Orb, { type OrbState } from "@/components/Orb";
 import BottomNav, { SideNav, type Tab } from "@/components/v1/BottomNav";
 import Picking from "@/components/v1/Picking";
@@ -14,11 +14,12 @@ import SavedView from "@/components/theme/SavedView";
 import ThemeView from "@/components/theme/ThemeView";
 import FaceIcon from "@/components/v1/FaceIcon";
 import { useSaved } from "@/lib/useSaved";
-import { CANDIDATES, DIRECTION_KIND, EXAMPLE_CHIPS, INPUT_MAX, readEmotion } from "@/data/v1";
+import { CANDIDATES, CRISIS, DIRECTION_KIND, EXAMPLE_CHIPS, INPUT_MAX, isCrisis, readEmotion } from "@/data/v1";
 
+// crisis: 힘든 마음이 느껴지는 글이면 읽는 중으로 가기 전에 상담 안내가 먼저 나온다
 // input 입력 → reading 읽는 중 → direction 방향 한 번 묻기 → picking 고르는 과정 → result 결과(1편)
 // "보고 나니 어때요?" 후기 화면은 팀과 다시 정하기로 해서 뺐다(2026-11-25)
-type Phase = "input" | "reading" | "direction" | "picking" | "result";
+type Phase = "input" | "crisis" | "reading" | "direction" | "picking" | "result";
 
 const READING_MS = 1500;
 const LEAVE_MS = 150; // 화면이 바뀔 때 나가는 내용이 흐려지는 시간
@@ -45,6 +46,7 @@ export default function V1App({ web = false }: { web?: boolean }) {
   const [shown, setShown] = useState<string[]>([]); // 이번 방문에서 이미 추천한 영화
   const [pickId, setPickId] = useState(CANDIDATES[0].id);
   const timer = useRef<number | undefined>(undefined);
+  const [called, setCalled] = useState(false); // 시안에서 전화 버튼을 눌렀는지 (실제로 걸지는 않는다)
   const [leaving, setLeaving] = useState(false);
   const leaveTimer = useRef<number | undefined>(undefined);
 
@@ -72,6 +74,13 @@ export default function V1App({ web = false }: { web?: boolean }) {
   const lineup = useMemo(() => [...CANDIDATES.filter((c) => c.id !== pickId).slice(0, LINEUP - 1), pick], [pickId, pick]);
   const considered = lineup.slice(0, 3);
 
+  // 읽는 중 → 잠시 뒤 방향 질문
+  const startReading = () => {
+    setPhase("reading");
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setPhase("direction"), READING_MS);
+  };
+
   const send = (text: string) => {
     const value = text.trim().slice(0, INPUT_MAX);
     if (!value) return;
@@ -80,9 +89,10 @@ export default function V1App({ web = false }: { web?: boolean }) {
       setDraft("");
       setShown([]);
       setPickId(CANDIDATES[0].id);
-      setPhase("reading");
-      window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => setPhase("direction"), READING_MS);
+      setCalled(false);
+      // 위기 표현이면 영화보다 상담 안내가 먼저다. "영화 추천 계속 볼게요"를 누르면 평소 흐름으로 이어진다
+      if (isCrisis(value)) setPhase("crisis");
+      else startReading();
     });
   };
 
@@ -128,7 +138,7 @@ export default function V1App({ web = false }: { web?: boolean }) {
     } else swap(clear);
   };
 
-  const big = phase === "input" || phase === "reading" || phase === "direction";
+  const big = phase === "input" || phase === "crisis" || phase === "reading" || phase === "direction";
   const orbState: OrbState = phase === "reading" || phase === "picking" ? "thinking" : phase === "direction" ? "speaking" : "idle";
 
   return (
@@ -292,6 +302,42 @@ export default function V1App({ web = false }: { web?: boolean }) {
                     </button>
                   </>
                 )}
+              </div>
+            )}
+
+            {phase === "crisis" && (
+              <div className="flex flex-1 flex-col items-center px-6 pb-6 text-center">
+                <h1 className="rise mt-6 font-serif text-xl leading-8">{CRISIS.title}</h1>
+                <p className="rise mx-auto mt-3 max-w-[300px] text-sm leading-relaxed text-ink-muted" style={{ "--rise-delay": "0.08s" } as React.CSSProperties}>
+                  {CRISIS.body}
+                </p>
+
+                <div className="rise mt-8 flex w-full flex-col items-center gap-3" style={{ "--rise-delay": "0.16s" } as React.CSSProperties}>
+                  {/* 손가락으로 누르는 기기(전화를 걸 수 있는 폰): 누르면 바로 전화로 이어지는 버튼 */}
+                  <a
+                    href="tel:109"
+                    onClick={(e) => {
+                      e.preventDefault(); // 시안에서는 실제로 걸지 않는다
+                      setCalled(true);
+                    }}
+                    className="press hidden min-h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-amber text-base font-semibold text-black hover:bg-amber-soft [@media(pointer:coarse)]:flex"
+                  >
+                    <Phone size={18} aria-hidden />
+                    {CRISIS.call}
+                  </a>
+                  {/* 마우스로 쓰는 기기(PC): 전화 버튼이 동작하지 않으니 번호를 크게 보여 준다 */}
+                  <div className="flex flex-col items-center gap-1 [@media(pointer:coarse)]:hidden">
+                    <p className="font-serif text-5xl font-semibold leading-none text-amber-soft">109</p>
+                    <p className="mt-2 text-sm text-ink-muted">{CRISIS.pcHint}</p>
+                  </div>
+                  <p role="status" className="min-h-4 text-[11px] text-ink-muted">
+                    {called ? "시안에서는 전화가 걸리지 않아요." : ""}
+                  </p>
+                </div>
+
+                <button type="button" onClick={() => swap(startReading)} className={`${chip(false)} mt-auto w-full justify-center ${w("lg:mt-10")}`}>
+                  {CRISIS.next}
+                </button>
               </div>
             )}
 
