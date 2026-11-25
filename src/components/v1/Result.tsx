@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, Star, ThumbsDown, ThumbsUp } from "lucide-react";
 import Orb from "@/components/Orb";
 import { ERRORS, type Candidate } from "@/data/v1";
+import { FeedbackFields } from "./FeedbackForm";
 import FeelCard from "./FeelCard";
 import WatchRow from "./WatchRow";
 
@@ -19,6 +20,9 @@ type Props = {
   /** "지쳐 보여서"처럼, 읽은 마음을 말 걸기 문장에 넣는 말 */
   seems: string;
   onRetry: () => void;
+  /** "의견 보내기"를 눌렀을 때 시트를 띄운다(모바일과 좁은 화면). 시트는 화면 전체를 덮어야 해서 부모가 띄운다.
+   *  넓은 웹 화면에서는 이것을 부르지 않고, 버튼 바로 아래에 폼이 같은 칸 폭으로 펼쳐진다 */
+  onFeedback: (opener: HTMLElement) => void;
 };
 
 const ghost = "press inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-line px-4 text-sm text-ink transition-colors duration-200 hover:border-amber/50 hover:text-amber-soft";
@@ -27,9 +31,38 @@ const ghost = "press inline-flex min-h-11 cursor-pointer items-center justify-ce
 // 첫 화면: 말 걸기 → 카드(제목 + 평점·상영시간·장르) → 본 사람의 한 줄 → 볼 수 있는 곳(밀어서 고르는 보러 가기)
 // 그 아래: 고른 이유 · 줄거리 → 고민했던 후보 → 반응
 // 평점과 후기는 없을 수 있다(평가 100명 미만, 리뷰 없음). 없으면 그 자리만 빠지고 배치는 그대로다.
-export default function Result({ wide = false, noOtt = false, movie, considered, direction, seems, onRetry }: Props) {
+export default function Result({ wide = false, noOtt = false, movie, considered, direction, seems, onRetry, onFeedback }: Props) {
   const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState<"like" | "dislike" | null>(null);
+  const [formOpen, setFormOpen] = useState(false); // 웹: 의견 폼이 제자리에 펼쳐져 있는지
+  const [formKey, setFormKey] = useState(0); // 닫았다 다시 열면 빈 폼으로 시작한다
+  const formBox = useRef<HTMLDivElement>(null);
+  const formTrigger = useRef<HTMLButtonElement>(null);
+  const formId = useId();
+
+  const formSection = useRef<HTMLElement>(null);
+  const formUsed = useRef(false);
+
+  const closeForm = () => setFormOpen(false);
+
+  // 폼이 펼쳐지면 "의견 보내기" 글자는 접혀 사라지고 그 자리를 폼이 차지한다. 포커스도 같이 옮긴다:
+  // 펼치면 폼으로, 접으면 다시 나타난 "의견 보내기"로. (처음 그릴 때는 아무것도 하지 않는다)
+  useEffect(() => {
+    if (formOpen) {
+      formUsed.current = true;
+      formSection.current?.focus({ preventScroll: true });
+    } else if (formUsed.current) formTrigger.current?.focus({ preventScroll: true });
+  }, [formOpen]);
+
+  const onFeedbackClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    // 넓은 웹 화면: 화면을 덮지 않고, 버튼과 같은 자리·같은 층에서 아래로 펼친다
+    if (wide && window.matchMedia("(min-width: 1024px)").matches) {
+      setFormKey((k) => k + 1);
+      setFormOpen(true);
+      return;
+    }
+    onFeedback(e.currentTarget);
+  };
 
   return (
     <div className={`flex flex-col pb-6 ${wide ? "lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start lg:gap-x-8 lg:px-4" : ""}`}>
@@ -75,9 +108,10 @@ export default function Result({ wide = false, noOtt = false, movie, considered,
       </div>
 
       <div className={`rise mt-5 ${wide ? "lg:col-start-1" : ""}`} style={{ "--rise-delay": "0.2s" } as React.CSSProperties}>
+        {/* 볼 수 있는 곳이 없으면 안내 상자가 온다. Figma "볼 수 있는 곳 없음 / 안내 상자"와 같은 값: 358×130, 안쪽 여백 16, 모서리 16, 글 14/20, 버튼 높이 44 · 좌우 20 · 간격 12 */}
         {noOtt ? (
           <div role="alert" className="mx-4 rounded-2xl border border-line bg-surface p-4 text-center">
-            <p className="text-sm leading-relaxed">{ERRORS.no_ott.message}</p>
+            <p className="text-sm leading-5">{ERRORS.no_ott.message}</p>
             <button type="button" onClick={onRetry} className="press mt-3 inline-flex min-h-11 cursor-pointer items-center rounded-full bg-amber px-5 text-sm font-semibold text-black hover:bg-amber-soft">
               {ERRORS.no_ott.button}
             </button>
@@ -140,10 +174,42 @@ export default function Result({ wide = false, noOtt = false, movie, considered,
               다시 추천받기
             </button>
           </div>
-          {/* 의견 보내기: 구글폼 링크는 마케터가 만드는 중이라 시안에서는 눌러도 열리지 않는다. 열 때 feedback_form_click 이벤트를 보낸다 */}
-          <button type="button" className="inline-flex min-h-11 cursor-pointer items-center rounded-full px-4 text-xs text-ink-muted underline underline-offset-4 transition-colors duration-200 hover:text-ink">
-            의견 보내기
-          </button>
+          {/* 의견 보내기: 모바일은 시트가 뜨고, 넓은 웹 화면은 바로 아래에 폼이 펼쳐진다. 열 때 feedback_form_click 이벤트를 보낸다 */}
+          {/* 웹에서 폼이 펼쳐지면 이 글자 버튼은 접혀 사라진다(같은 자리에 폼이 온다). 접혀 있는 동안에는 눌리지도, 포커스가 가지도 않는다 */}
+          <div data-open={!formOpen} inert={formOpen} className={wide ? "fb-inline grid" : ""}>
+            <div className="min-h-0 overflow-hidden">
+              <button
+                ref={formTrigger}
+                type="button"
+                onClick={onFeedbackClick}
+                className="inline-flex min-h-11 cursor-pointer items-center rounded-full px-4 text-xs text-ink-muted underline underline-offset-4 transition-colors duration-200 hover:text-ink"
+              >
+                의견 보내기
+              </button>
+            </div>
+          </div>
+
+          {/* 웹: 제자리 펼침. 높이가 0에서 내용만큼 늘어나며 나타나고, 닫을 때는 같은 길로 접힌다.
+              뒤 화면을 가리지 않고 아래 내용을 밀어 내린다. 접혀 있을 때는 포커스가 들어가지 않는다 */}
+          {wide && (
+            <div
+              id={formId}
+              ref={formBox}
+              data-open={formOpen}
+              inert={!formOpen}
+              // 다 펼쳐진 뒤에 폼 전체가 화면 안에 들어오게 내려간다(펼쳐지는 중에는 아직 높이가 없어서 움직일 곳을 모른다)
+              onTransitionEnd={(e) => {
+                if (formOpen && e.target === e.currentTarget && e.propertyName === "grid-template-rows") e.currentTarget.scrollIntoView({ block: "nearest", behavior: "smooth" });
+              }}
+              className="fb-inline hidden w-full scroll-mb-6 lg:grid"
+            >
+              <div className="min-h-0 overflow-hidden">
+                <section ref={formSection} tabIndex={-1} aria-label="의견 보내기" className="rounded-2xl border border-line bg-surface text-left outline-none">
+                  <FeedbackFields key={formKey} onClose={closeForm} movieTitle={movie.titleKo} />
+                </section>
+              </div>
+            </div>
+          )}
         </div>
 
         <p className="mt-8 text-center text-[11px] leading-relaxed text-ink-muted">

@@ -13,6 +13,7 @@
   --color-amber-soft: #ffc15a;
   --color-rec: #f87171; /* 녹음 중 */
   --color-adult: #dc2626; /* 청소년 관람불가 표시 (흰 글자와 명암비 4.8:1) */
+  --color-danger: #dc2626; /* 오류 안내: 입력창 아래 문장 · 아이콘 · 글자 수. 입력창 테두리는 바꾸지 않는다 (바탕 #121212와 명암비 약 3.9:1) */
   --color-ember: #e8590c; /* AI 오브의 깊은 주황 */
   --color-glow: #ffe2a8; /* AI 오브의 밝은 빛 */
 
@@ -307,6 +308,127 @@
 @media (min-width: 1024px) {
   .v1-nudge-off-lg {
     animation: none;
+  }
+}
+
+/* 의견 보내기 시트(모바일): 아래에서 올라온다.
+   - 여러 번 열고 닫고, 끌다가 놓을 수도 있어서 키프레임이 아니라 전환으로 만든다(전환은 지금 자리에서 이어받는다).
+   - iOS 시트와 같은 곡선으로 올라온다. 닫힐 때는 같은 길로, 조금 더 빨리 나간다(기다리게 하지 않는다).
+   - 뒤의 어두운 막은 시트와 같은 시간·곡선으로 움직여서 한 덩어리로 읽힌다. */
+.fb-scrim {
+  opacity: 0;
+  transition: opacity 350ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.fb-scrim[data-open="true"] {
+  opacity: 1;
+  transition-duration: 500ms;
+}
+.fb-sheet {
+  transform: translateY(100%);
+  transition: transform 350ms cubic-bezier(0.32, 0.72, 0, 1);
+  will-change: transform;
+}
+.fb-sheet[data-open="true"] {
+  transform: translateY(0);
+  /* 올라올 때와 끌다 놓았을 때는 스프링으로 자리 잡는다(0.5초, 탄성 0.2). 곡선 하나로 밀어 올리면 끝에서 뚝 멈춰 딱딱해 보인다.
+     스프링은 끝에서 아주 조금(높이의 1.5퍼센트) 넘어갔다 돌아오며 멈춘다. 값은 스프링 식으로 계산한 것이다.
+     linear()를 모르는 브라우저는 윗줄의 곡선을 쓴다 */
+  transition: transform 500ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform 900ms linear(0, 0.058, 0.1891, 0.3464, 0.5013, 0.6387, 0.7519, 0.8401, 0.9051, 0.9508, 0.9809, 0.9994, 1.0096, 1.0141, 1.0152, 1.0141, 1.012, 1.0096, 1.0073, 1.0053, 1.0036, 1.0023, 1.0013, 1.0007, 1.0003, 1, 0.9998, 0.9998, 0.9998, 0.9998, 1);
+}
+/* 스프링이 넘어가는 동안 시트 아래로 뒤 화면이 비치지 않게, 같은 바탕을 아래로 이어 붙인다 */
+.fb-sheet::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  height: 48px;
+  background: inherit;
+}
+
+/* 의견 보내기 제자리 펼침(웹): "의견 보내기" 버튼 바로 아래에서, 버튼과 같은 층·같은 칸 폭으로 펼쳐진다.
+   높이를 0에서 내용만큼 늘린다(격자 행 0fr → 1fr). 아래 내용이 밀려 내려가야 해서 transform으로는 만들 수 없는 움직임이다.
+   내용은 높이가 늘어나는 동안 조금 늦게 또렷해진다. 닫을 때는 같은 길로 접힌다. */
+.fb-inline {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  /* 접힐 때: 내용이 먼저 흐려지고 높이가 줄어든다 */
+  transition:
+    grid-template-rows 320ms cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.fb-inline[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  /* 펼쳐질 때: 높이가 먼저 열리고 내용이 조금 늦게 또렷해진다 */
+  transition:
+    grid-template-rows 450ms cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 320ms cubic-bezier(0.23, 1, 0.32, 1) 90ms;
+}
+/* 높이만 늘어나면 가려져 있던 내용이 칼로 자른 듯 드러나서 딱딱해 보인다.
+   내용도 위에서 살짝 내려오며 자리 잡게 해서, 잘려 나오는 것이 아니라 펼쳐지는 것으로 읽히게 한다 */
+.fb-inline > div > * {
+  transform: translateY(-12px);
+  transition: transform 320ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.fb-inline[data-open="true"] > div > * {
+  transform: translateY(0);
+  transition: transform 450ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* 보낸 뒤의 감사 화면: 내용이 나타나고, 체크 표시가 살짝 커지며 자리 잡는다 */
+@keyframes fb-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fb-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+.fb-in {
+  animation: fb-in 250ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+.fb-pop {
+  animation: fb-pop 300ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* 위치 이동은 빼고 나타남만 남긴다 */
+  .fb-sheet,
+  .fb-sheet[data-open="true"] {
+    transform: translateY(0);
+    transition: opacity 200ms ease;
+  }
+  .fb-sheet {
+    opacity: 0;
+  }
+  .fb-sheet[data-open="true"] {
+    opacity: 1;
+  }
+  .fb-scrim,
+  .fb-scrim[data-open="true"] {
+    transition: opacity 200ms ease;
+  }
+  .fb-pop {
+    animation-name: fb-in;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* 높이가 늘어나는 움직임은 빼고 바로 펼친 뒤 나타남만 남긴다 */
+  .fb-inline,
+  .fb-inline[data-open="true"] {
+    transition: opacity 200ms ease;
+  }
+  .fb-inline > div > *,
+  .fb-inline[data-open="true"] > div > * {
+    transform: none;
+    transition: none;
+  }
+  .fb-sheet::after {
+    display: none;
   }
 }
 

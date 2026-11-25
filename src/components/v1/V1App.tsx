@@ -13,6 +13,7 @@ import ProfileView from "@/components/theme/ProfileView";
 import SavedView from "@/components/theme/SavedView";
 import ThemeView from "@/components/theme/ThemeView";
 import FaceIcon from "@/components/v1/FaceIcon";
+import FeedbackForm from "@/components/v1/FeedbackForm";
 import { useSaved } from "@/lib/useSaved";
 import { CANDIDATES, CRISIS, DIRECTION_KIND, ERRORS, EXAMPLE_CHIPS, INPUT_MAX, isCrisis, readEmotion, type ErrorKind, type FailKind, type InputErrorKind } from "@/data/v1";
 
@@ -57,6 +58,8 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
   const [pickId, setPickId] = useState(CANDIDATES[0].id);
   const timer = useRef<number | undefined>(undefined);
   const [called, setCalled] = useState(false); // 시안에서 전화 버튼을 눌렀는지 (실제로 걸지는 않는다)
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const feedbackOpener = useRef<HTMLElement | null>(null); // 폼을 닫으면 포커스를 돌려줄 버튼
   const [leaving, setLeaving] = useState(false);
   const leaveTimer = useRef<number | undefined>(undefined);
 
@@ -263,7 +266,7 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
                         aria-describedby={inputError ? "input-error" : undefined}
                         maxLength={INPUT_MAX}
                         placeholder="예) 오늘 회사에서 혼나서 너무 지쳤어요"
-                        className={`h-14 w-full rounded-full border bg-surface/80 pl-6 pr-14 text-base text-ink backdrop-blur-md transition-colors duration-300 placeholder:text-ink-muted focus:border-amber/60 disabled:opacity-50 ${inputError ? "border-amber/70" : "border-white/25"}`}
+                        className="h-14 w-full rounded-full border bg-surface/80 pl-6 pr-14 text-base text-ink backdrop-blur-md transition-colors duration-300 placeholder:text-ink-muted focus:border-amber/60 border-white/25 disabled:opacity-50"
                       />
                     </label>
                     <button
@@ -277,7 +280,7 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
                   {/* 입력창 아래 안내: 빈 입력 · 300자 · 너무 자주 · 오늘 횟수. 자리를 미리 잡아 두지 않고, 뜰 때만 한 줄이 생긴다 */}
                   {(inputError || draft.length >= INPUT_MAX - 50) && (
                     <div className="flex items-start justify-between gap-3 px-2">
-                      <p id="input-error" role="alert" className="flex items-center gap-1.5 text-left text-sm text-amber-soft">
+                      <p id="input-error" role="alert" className="flex items-center gap-1.5 text-left text-sm text-danger">
                         {inputError && (
                           <>
                             <CircleAlert size={14} aria-hidden className="shrink-0" />
@@ -286,7 +289,7 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
                         )}
                       </p>
                       {draft.length >= INPUT_MAX - 50 && (
-                        <p className={`shrink-0 text-xs tabular-nums ${draft.length >= INPUT_MAX ? "text-amber-soft" : "text-ink-muted"}`}>
+                        <p className={`shrink-0 text-xs tabular-nums ${draft.length >= INPUT_MAX ? "text-danger" : "text-ink-muted"}`}>
                           {draft.length} / {INPUT_MAX}
                         </p>
                       )}
@@ -405,7 +408,10 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
             {phase === "picking" && <Picking key={pickId} lineup={lineup} onDone={toResult} />}
 
             {phase === "result" && (
-              <Result key={pickId} wide={web} noOtt={noOtt} movie={pick} considered={considered} direction={direction} seems={read.emotion.seems} onRetry={retry} />
+              <Result key={pickId} wide={web} noOtt={noOtt} onFeedback={(opener) => {
+                  feedbackOpener.current = opener;
+                  setFeedbackOpen(true);
+                }} movie={pick} considered={considered} direction={direction} seems={read.emotion.seems} onRetry={retry} />
             )}
             </div>
             </>
@@ -418,6 +424,9 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
           </div>
         )}
         </div>
+
+        {/* 의견 보내기 시트: 폰 틀을 덮는다. 넓은 웹 화면에서는 뜨지 않고 결과 화면 안에서 폼이 펼쳐진다 */}
+        <FeedbackForm open={feedbackOpen} onClose={() => setFeedbackOpen(false)} movieTitle={pick.titleKo} returnFocus={feedbackOpener} />
 
         <Link href="/drafts" className="absolute left-1/2 top-1 z-20 -translate-x-1/2 rounded-full px-2 text-[11px] text-ink-muted/70 underline-offset-2 hover:text-ink hover:underline">
           시안 목록

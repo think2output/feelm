@@ -123,6 +123,7 @@ export const EMOTIONS: Emotion[] = [
 
 // 추천이 잘 안 됐을 때 보여 주는 안내 문장과 버튼 글자(2026-11-25, 민주·동훈에게 전달한 것과 같다).
 // 키 이름은 서버 오류 코드와 맞추기로 했다. rate_limited · daily_cap · timeout은 PRD의 이름이고, 나머지는 동훈 확인 전의 임시 이름이다.
+// 입력창 아래 안내는 글자만 빨간색(--color-danger #dc2626)으로 보여 준다. 입력창 테두리는 그대로 둔다.
 // 어디에 뜨는지: 입력창 아래(empty_input · too_long · rate_limited · daily_cap), 고르는 과정 자리(timeout · failed), 결과의 볼 수 있는 곳 자리(no_ott)
 export const ERRORS = {
   empty_input: { message: "지금 마음을 한 줄만 적어 주세요.", button: null },
