@@ -17,7 +17,8 @@ declare global {
 export const GA_ID = "G-F2W9KPMLXT";
 
 // 모든 이벤트에 붙는 버전 값. Vercel 환경변수로 넣는다 (첫 배포부터 v1, 측정 계획서 2-1)
-export const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? "v0";
+// 환경변수가 빠졌거나 비어 있어도 v1로 나간다. v0는 쓰지 않는 값이라 기본값으로 두지 않는다 (개발 가이드 6절)
+export const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || "v1";
 
 // 팀원 접속 표시를 기억하는 브라우저 저장소 이름. ?team=1로 들어오면 "1"이 저장된다
 export const TEAM_KEY = "feelm:team";
