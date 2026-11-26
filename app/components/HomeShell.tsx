@@ -7,12 +7,18 @@ import { EMOTION_DIRECTIONS, EMOTIONS, type DirectionId, type EmotionId, type Ot
 import { copy } from "@/content/copy";
 import { requestEmotion, requestRecommend, warm, type ClientError } from "@/lib/client/api";
 import { MY_OTT_KEY, ottValue, setMyOttProperty, track } from "@/lib/client/analytics";
+import { useSaved } from "@/lib/client/saved";
 import { useStored } from "@/lib/client/storage";
 import FaceIcon from "./FaceIcon";
+import { BottomNav, SideNav, type Tab } from "./NavBar";
 import Orb, { type OrbState } from "./Orb";
 import OttPicker from "./OttPicker";
 import Picking from "./Picking";
+import ProfileView from "./ProfileView";
+import Ranking from "./Ranking";
 import Result, { type Feedback } from "./Result";
+import SavedView from "./SavedView";
+import ThemeView from "./ThemeView";
 import "./home.css";
 
 // input 입력 → reading 감정 읽는 중 → direction 방향 한 번 묻기 → (추천을 기다린다) → picking 고르는 과정 연출 → result 결과(1편)
@@ -61,6 +67,9 @@ function Underlined({ text, words }: { text: string; words: string[] }) {
 
 // 첫 화면. 가운데 오브 하나가 계속 이어지고, 그 아래 내용만 단계마다 바뀐다 (v1 시안의 흐름).
 export default function HomeShell() {
+  // 지금 보는 탭. 홈이 추천 흐름이고, 나머지 넷(랭킹·테마·찜·내 정보)은 더미 데이터로 만든 화면이다
+  const [tab, setTab] = useState<Tab>("home");
+  const { saved, ready: savedReady, isSaved, toggleSave } = useSaved();
   const [phase, setPhase] = useState<Phase>("input");
   const [draft, setDraft] = useState("");
   const [said, setSaid] = useState(""); // 방금 보낸 문장 (읽는 중 화면에 다시 보여 준다)
@@ -279,14 +288,26 @@ export default function HomeShell() {
   // 처음 화면으로. 진행 중인 응답이 있더라도 더는 화면을 바꾸지 못하게 한다
   const reset = () => {
     seq.current++;
-    swap(() => {
+    const clear = () => {
       setPhase("input");
       setSaid("");
       setError(null);
       setRead(null);
       setPending(null);
       setResult(null);
-    });
+    };
+    // 다른 탭에서 로고를 누르면 바로 홈으로 간다. 홈 안에서는 내용이 흐려진 뒤 처음 화면이 나온다
+    if (tab !== "home") {
+      setTab("home");
+      clear();
+      scroller.current?.scrollTo(0, 0);
+    } else swap(clear);
+  };
+
+  // 탭을 바꾸면 새 화면은 맨 위부터 보이게 한다
+  const changeTab = (next: Tab) => {
+    setTab(next);
+    scroller.current?.scrollTo(0, 0);
   };
 
   // 오류 화면의 "다시 시도": 실패한 단계를 그대로 다시 한다
@@ -393,9 +414,14 @@ export default function HomeShell() {
   const orbTop = phase === "input" ? 36 : 12;
 
   return (
-    <div className="relative flex h-dvh w-full flex-col overflow-clip bg-bg">
+    <div className="relative flex h-dvh w-full flex-col overflow-clip bg-bg lg:flex-row">
+      {/* 넓은 화면(1024px~)에서는 왼쪽 메뉴, 좁으면 아래 탭 (v1 시안) */}
+      <SideNav tab={tab} onTab={changeTab} savedDot={saved.length > 0} onLogo={reset} />
+
+      {/* 화면 본문 칸. 폰에서는 화면 전체이고, 넓은 화면에서는 왼쪽 메뉴의 오른쪽이다. 빛 번짐과 헤더는 이 칸을 기준으로 놓인다 */}
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-clip">
       {/* 오브 뒤의 빛 번짐. 스크롤 영역(main) 안에 두면 헤더 경계에서 잘리므로 바깥에 두고, 오브 중심을 따라 같은 시간·곡선으로 움직인다 */}
-      {phase !== "result" && (
+      {tab === "home" && phase !== "result" && (
       <span
         aria-hidden
         className={`home-glow pointer-events-none absolute left-1/2 size-[440px] rounded-full transition-[top,transform] duration-700 ease-out-expo motion-reduce:transition-none`}
@@ -404,7 +430,7 @@ export default function HomeShell() {
       )}
 
       {/* 헤더는 바탕 없이 화면 위에 떠 있다. 자리를 따로 차지하지 않아서 내용이 헤더 경계에서 끊겨 보이지 않는다 */}
-      <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex h-[68px] items-center px-4 lg:px-6">
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex h-[68px] items-center px-4 lg:hidden">
         {/* 로고는 심벌만 쓴다. 누르면 처음 화면으로 돌아간다 */}
         <button type="button" onClick={reset} aria-label={copy.logoLabel} className={`home-press pointer-events-auto grid size-11 cursor-pointer place-items-center rounded-xl`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -413,7 +439,34 @@ export default function HomeShell() {
       </header>
 
       {/* 헤더 높이만큼 위 여백을 두고 화면 맨 위부터 차지한다. 스크롤해 올라간 내용은 로고 아래에서 선으로 잘리지 않고 서서히 사라진다 */}
-      <main ref={scroller} className="no-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-clip pt-[68px] [mask-image:linear-gradient(to_bottom,transparent_0,transparent_16px,black_68px)]">
+      <main ref={scroller} className="no-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-clip pt-[68px] [mask-image:linear-gradient(to_bottom,transparent_0,transparent_16px,black_68px)] lg:[mask-image:none]">
+        {tab === "rank" && (
+          <div className="flex flex-1 flex-col lg:mx-auto lg:w-full lg:max-w-[720px]">
+            <Ranking myOtt={myOtt ?? []} />
+          </div>
+        )}
+
+        {/* 찜 · 테마 · 내 정보는 같은 찜 목록(이 브라우저에만 저장)을 본다. 테마에서 하트를 누르면 찜 탭과 내 정보의 개수에 바로 반영된다 */}
+        {tab === "theme" && (
+          <div className="px-4 pb-6 pt-2 lg:mx-auto lg:w-full lg:max-w-[960px] lg:px-8">
+            <ThemeView isSaved={isSaved} onToggleSave={toggleSave} />
+          </div>
+        )}
+
+        {tab === "saved" && (
+          <div className="px-4 pb-6 pt-2 lg:mx-auto lg:w-full lg:max-w-[960px] lg:px-8">
+            <SavedView ready={savedReady} saved={saved} onToggleSave={toggleSave} onBrowse={() => changeTab("theme")} />
+          </div>
+        )}
+
+        {tab === "me" && (
+          <div className="px-4 pb-6 pt-2 lg:mx-auto lg:w-full lg:max-w-[560px]">
+            <ProfileView savedCount={saved.length} onNavigate={changeTab} />
+          </div>
+        )}
+
+        {tab === "home" && (
+          <>
         {/* 오브: 한 개를 계속 써서, 화면이 바뀌어도 끊기지 않고 이어진다. 결과에서는 말 걸기 옆의 작은 오브가 대신한다 (v1 시안) */}
         {phase !== "result" && (
         <div
@@ -658,7 +711,17 @@ export default function HomeShell() {
 
           {phase === "result" && result && <Result key={result.recommendation_id} result={result} onGo={goWatch} onRetry={retry} onFeedback={giveFeedback} onExpand={expandCandidates} onOpinion={giveOpinion} />}
         </div>
+          </>
+        )}
       </main>
+
+      {/* 아래 탭. 고르는 과정에서는 카드가 무대를 다 쓰도록 숨긴다 */}
+      {!(tab === "home" && phase === "picking") && (
+        <div className="shrink-0 lg:hidden">
+          <BottomNav tab={tab} onTab={changeTab} savedDot={saved.length > 0} />
+        </div>
+      )}
+      </div>
     </div>
   );
 }

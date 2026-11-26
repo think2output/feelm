@@ -16,6 +16,8 @@ type Props = {
   meta?: ReactNode;
   /** 한국 등급이 청소년관람불가면 제목 옆에 "19" 배지를 붙인다 (설계 문서 1.10) */
   adultOnly?: boolean;
+  /** 카드 위쪽 모서리에 올리는 표시(랭킹의 순위와 평점). 두 개를 넘기면 양 끝에 놓인다 */
+  top?: ReactNode;
   className?: string;
 };
 
@@ -75,7 +77,7 @@ function usePosterTint(posterPath: string | undefined) {
 
 // 추천 카드 (v1 시안 기준 크기 240×336). 포스터가 카드 전체를 덮고, 아래쪽이 영화마다 다른 바탕색으로 번지며 글이 올라간다.
 // 카드 안에는 버튼을 넣지 않는다. 보러 가기는 카드 아래의 "볼 수 있는 곳" 줄이 맡는다.
-export default function FeelCard({ title, posterPath, image, tint, meta, adultOnly = false, className = "" }: Props) {
+export default function FeelCard({ title, posterPath, image, tint, meta, adultOnly = false, top, className = "" }: Props) {
   const read = usePosterTint(tint ? undefined : posterPath);
   const t = tint ?? read;
   const src = image ?? (posterPath ? tmdbImage(posterPath, "w500") : undefined);
@@ -90,6 +92,13 @@ export default function FeelCard({ title, posterPath, image, tint, meta, adultOn
         className="absolute inset-0"
         style={{ backgroundImage: `linear-gradient(180deg, rgb(${t} / 0) 0%, rgb(${t} / 0) 42%, rgb(${t} / 0.86) 66%, rgb(${t} / 0.99) 84%, rgb(${t}) 100%)` }}
       />
+      {top && (
+        <>
+          {/* 위쪽 표시가 밝은 포스터 위에서도 읽히도록 옅은 그늘을 깐다 */}
+          <div aria-hidden className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/55 to-transparent" />
+          <div className="absolute inset-x-0 top-0 flex items-start justify-between p-3">{top}</div>
+        </>
+      )}
       <div className="absolute inset-x-0 bottom-0 flex flex-col gap-2 p-3">
         <div className="flex items-center gap-1.5">
           <h1 className="min-w-0 truncate font-serif text-base font-semibold leading-6">{title}</h1>

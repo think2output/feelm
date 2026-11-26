@@ -8,6 +8,48 @@ import type { ApiError, DirectionId, EmotionId, OttId } from "@/types/api";
 export const copy = {
   logoLabel: "FEELM 처음으로",
 
+  // 네비게이션 바와 탭 화면 (임시 문구. v1 시안에서 가져옴)
+  nav: {
+    bottomLabel: "하단 메뉴",
+    sideLabel: "메뉴",
+    tabs: { home: "홈", rank: "랭킹", theme: "테마", saved: "찜", me: "내 정보" },
+    savedDot: "찜한 영화 있음",
+    sampleNote: "화면 구성을 보여 주는 예시 목록이에요.",
+  },
+  ranking: {
+    label: "랭킹",
+    title: "평점이 높은 순서예요",
+    guide: "TMDB 평점으로 순위를 매겼어요. 옆으로 밀어서 살펴보세요.",
+    railLabel: (count: number) => `평점 순위 ${count}편. 옆으로 밀어 보세요`,
+    cardLabel: (rank: number, title: string, rating: string) => `${rank}위 ${title}, 평점 ${rating}`,
+    dotLabel: (rank: number) => `${rank}위 보기`,
+    prev: "이전 순위",
+    next: "다음 순위",
+  },
+  theme: {
+    title: "테마별 영화",
+    pickLabel: "테마 선택",
+  },
+  saved: {
+    title: "찜한 영화",
+    guide: "마음에 든 영화를 모아 두는 곳이에요.",
+    count: (count: number) => `${count}편을 담아 두었어요. 최근에 담은 순서로 보여요.`,
+    loading: "불러오는 중",
+    emptyTitle: "아직 찜한 영화가 없어요",
+    emptyGuide: "영화 카드에서 하트를 누르면 여기에 카드로 쌓여요.",
+    browse: "테마별 영화 보러 가기",
+    toggle: "찜하기",
+  },
+  profile: {
+    title: "내 정보",
+    guest: "게스트",
+    guestGuide: "로그인 없이 이 브라우저에 기록을 저장해요",
+    saved: "찜한 영화",
+    savedCount: (count: number) => `${count}편`,
+    theme: "테마별 영화",
+    themeCount: (count: number) => `${count}가지 테마`,
+  },
+
   // 첫 화면(입력)
   input: {
     title: "오늘 어떤 하루였어요?\n딱 한 편만 골라 드릴게요.",
