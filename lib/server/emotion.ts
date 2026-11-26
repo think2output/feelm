@@ -3,16 +3,18 @@ import type { EmotionResponse } from "@/types/api";
 import { hasCrisisWord } from "./crisisWords";
 import { mockEmotion } from "./mockEmotion";
 import { mockErrorFor } from "./mockRecommend";
+import { aiReady, BudgetError } from "./openai";
+import { readEmotion } from "./readEmotion";
 import { isRateLimited } from "./rateLimit";
 import { fail, parseText, type HandlerResult } from "./recommend";
 
 // POST /api/emotion 처리 순서:
 // ① 입력 검사 → ② 위기 단어 확인(AI 부르기 전) → ③ 요청 제한 → ④ 감정 읽기
-// 지금 ④는 가짜 응답이에요. 실제 AI를 붙여도 응답 모양은 그대로예요.
+// ④는 OPENAI_API_KEY가 있으면 실제 AI(readEmotion), 없으면 가짜 응답이에요(자동 테스트는 키를 비우고 돌려요).
 // AI가 4초 안에 못 읽거나 오류가 나면 오류 대신 emotion: null을 보내요(화면이 감정 목록 칩을 보여 줌).
 // 그래서 이 API가 보내는 오류는 invalid_input·rate_limited·budget_exhausted뿐이에요.
 
-export function handleEmotion(raw: unknown, ip: string): HandlerResult<EmotionResponse> {
+export async function handleEmotion(raw: unknown, ip: string): Promise<HandlerResult<EmotionResponse>> {
   if (typeof raw !== "object" || raw === null) return fail("invalid_input");
   const r = raw as Record<string, unknown>;
   const base = parseText(r);
@@ -30,5 +32,11 @@ export function handleEmotion(raw: unknown, ip: string): HandlerResult<EmotionRe
   const mockError = mockErrorFor(base.text);
   if (mockError === "rate_limited" || mockError === "budget_exhausted") return fail(mockError);
 
-  return { status: 200, body: mockEmotion(base.text) };
+  if (!aiReady()) return { status: 200, body: mockEmotion(base.text) };
+  try {
+    return { status: 200, body: await readEmotion(base.text, r.skip_crisis_check === true) };
+  } catch (e) {
+    if (e instanceof BudgetError) return fail("budget_exhausted");
+    throw e;
+  }
 }

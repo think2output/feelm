@@ -1,5 +1,8 @@
 import { handleRecommend } from "@/lib/server/recommend";
 
+// Vercel 함수 최대 실행 시간(초). 추천은 전체 15초 예산(AI 10초 포함)이라, Vercel 함수 기본 제한에 잘리지 않게 넉넉히 둔다.
+export const maxDuration = 20;
+
 // API 입구만 담당해요. 처리 로직은 lib/server/recommend.ts에 있어요.
 export async function POST(request: Request) {
   let raw: unknown;
@@ -10,6 +13,6 @@ export async function POST(request: Request) {
   }
   // Vercel이 넣어 주는 실제 접속 IP. 여러 개면 첫 번째가 사용자예요.
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "unknown";
-  const { status, body } = handleRecommend(raw, ip);
+  const { status, body } = await handleRecommend(raw, ip);
   return Response.json(body, { status });
 }

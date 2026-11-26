@@ -15,14 +15,17 @@ import { takeColdStart } from "./coldStart";
 import { hasCrisisWord } from "./crisisWords";
 import { isRateLimited } from "./rateLimit";
 import { mockErrorFor, mockRecommend, mockRecommendV0 } from "./mockRecommend";
+import { aiReady } from "./openai";
+import { pickMovie } from "./pickMovie";
+import { tmdbReady } from "./tmdb";
 
 // POST /api/recommend 처리 순서
 // - 첫 배포 모양(요청에 emotion·direction 있음): ① 입력 검사 → ② 요청 제한 → ③ 추천
 //   위기 확인은 /api/emotion에서 끝났으므로 여기서는 하지 않아요 (types/api.ts).
 // - v0 모양(emotion·direction 없음): ① 입력 검사 → ② 위기 단어 확인 → ③ 요청 제한 → ④ 추천
 //   화면이 첫 배포 모양으로 옮기는 동안만 남겨 둬요. 옮기고 나면 v0 갈래를 지워요.
-// 지금 추천은 가짜 응답이에요. 실제 AI·TMDB를 붙일 때 mockRecommend 자리만 바꾸면 응답 모양은 그대로예요.
-// 실제 TMDB를 붙일 때: TMDB가 돌려준 OTT 중 OttId 6개(types/api.ts)가 아닌 곳은 providers에서 빼요.
+// 첫 배포 모양은 OpenAI·TMDB 키가 둘 다 있으면 실제 추천(pickMovie), 없으면 가짜 응답이에요(자동 테스트는 키를 비우고 돌려요).
+// v0 갈래는 화면이 다 옮겨 가면 지울 거라 가짜 응답 그대로 둬요.
 
 export const MAX_TEXT = 300;
 const OTT_IDS: OttId[] = ["netflix", "tving", "coupang", "disney", "wavve", "watcha"];
@@ -78,10 +81,10 @@ function parseRequest(raw: unknown): Parsed | null {
   return { kind: "v0", req: { ...base, my_ott, skip_crisis_check: r.skip_crisis_check as boolean | undefined } };
 }
 
-export function handleRecommend(
+export async function handleRecommend(
   raw: unknown,
   ip: string,
-): HandlerResult<RecommendResponse> | HandlerResult<RecommendResponseV0> {
+): Promise<HandlerResult<RecommendResponse> | HandlerResult<RecommendResponseV0>> {
   const startedAt = Date.now();
 
   const parsed = parseRequest(raw);
@@ -105,5 +108,9 @@ export function handleRecommend(
   if (parsed.kind === "v0") {
     return { status: 200, body: mockRecommendV0(parsed.req.my_ott, takeColdStart(), startedAt) };
   }
-  return { status: 200, body: mockRecommend(parsed.req, takeColdStart(), startedAt) };
+  if (!aiReady() || !tmdbReady()) return { status: 200, body: mockRecommend(parsed.req, takeColdStart(), startedAt) };
+  const picked = await pickMovie(parsed.req, false, startedAt);
+  if (!picked.ok) return fail(picked.error);
+  picked.body.meta.cold_start = takeColdStart(); // 성공했을 때만 첫 요청 표시를 쓴다(위 주석과 같은 이유)
+  return { status: 200, body: picked.body };
 }
