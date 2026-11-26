@@ -1,7 +1,7 @@
 // 화면에 보이는 문구를 모아 두는 곳. 화면 코드는 문구를 직접 쓰지 않고 여기서 가져온다.
 // ⚠️ 지금 들어 있는 문구는 모두 임시(더미)예요. 민주가 홈 화면을 만들면서 v1 시안(prototype)의 문구로 자리만 채워 둔 것이라,
 //    태오님이 확정 문구로 바꿔 주세요. 키 이름(왼쪽)은 화면 코드가 쓰고 있으니 그대로 두고 값(오른쪽)만 바꾸면 돼요.
-import type { ApiError, OttId } from "@/types/api";
+import type { ApiError, DirectionId, EmotionId, OttId } from "@/types/api";
 
 // ── 화면 문구 (태오) ─────────────────────────────────────────
 
@@ -49,6 +49,39 @@ export const copy = {
   reading: {
     status: "이야기를 다시 읽고 있어요…",
     slow: "조금만 더 고민할게요",
+  },
+  // 감정 방향 한 번 묻기 (임시 문구. v1 시안에서 가져옴)
+  direction: {
+    lead: "지금 마음이", // 뒤에 feel이 붙는다: "지금 마음이 지쳐 있군요"
+    feel: {
+      sad: "슬프군요",
+      tired: "지쳐 있군요",
+      anxious: "불안하군요",
+      angry: "화가 나 있군요",
+      lonely: "외롭군요",
+      listless: "축 처져 있군요",
+      excited: "설레는군요",
+      happy: "기쁘군요",
+    } satisfies Record<EmotionId, string>,
+    question: "지금은 어떤 영화가 필요하세요?",
+    // 방향 칩 문구. 같은 방향 ID라도 감정에 따라 문구가 다를 수 있다 (예: comfort)
+    labels: {
+      sad: { cry: "실컷 울고 싶어요", comfort: "위로받고 싶어요", shift: "기분을 바꾸고 싶어요", stay: "이 기분 그대로 있고 싶어요" },
+      tired: { rest: "아무 생각 없이 쉬고 싶어요", energy: "힘을 얻고 싶어요", laugh: "웃고 싶어요" },
+      anxious: { comfort: "마음을 가라앉히고 싶어요", thrill: "다른 데 푹 빠지고 싶어요", energy: "힘을 얻고 싶어요" },
+      angry: { vent: "속 시원해지고 싶어요", laugh: "웃고 싶어요", comfort: "마음을 가라앉히고 싶어요" },
+      lonely: { comfort: "위로받고 싶어요", cry: "실컷 울고 싶어요", laugh: "웃고 싶어요", stay: "이 기분 그대로 있고 싶어요" },
+      listless: { rest: "아무 생각 없이 쉬고 싶어요", energy: "힘을 얻고 싶어요", thrill: "다른 데 푹 빠지고 싶어요" },
+      excited: { stay: "이 기분 그대로 있고 싶어요", thrill: "더 두근거리고 싶어요", laugh: "웃고 싶어요" },
+      happy: { thrill: "신나게 즐기고 싶어요", laugh: "웃고 싶어요", think: "여운을 느끼고 싶어요" },
+    } satisfies Record<EmotionId, Partial<Record<DirectionId, string>>>,
+    skip: "그냥 골라 주세요",
+    notThis: "이 감정이 아니에요",
+  },
+  // 고르는 과정 연출 (임시 문구. v1 시안에서 가져옴)
+  picking: {
+    comparing: (count: number) => `후보 ${count}편을 비교하고 있어요…`,
+    chosen: "한 편 골랐어요",
   },
   result: {
     picked: "하나 골랐어요",

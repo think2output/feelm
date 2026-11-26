@@ -6,20 +6,28 @@ import { tmdbImage } from "@/lib/client/tmdb";
 
 type Props = {
   title: string;
-  posterPath: string;
-  /** 제목 아래의 근거 한 줄 (평점·상영시간·장르) */
+  /** TMDB 포스터 경로 (서버가 준 영화) */
+  posterPath?: string;
+  /** 포스터 이미지 주소를 직접 줄 때 (posterPath 대신) */
+  image?: string;
+  /** 바탕색을 직접 줄 때 (r g b). 없으면 포스터에서 읽어 온다 */
+  tint?: string;
+  /** 제목 아래의 근거 한 줄 (평점·상영시간·장르) 또는 소개 두 줄 */
   meta?: ReactNode;
   className?: string;
 };
 
 const BASE_TINT = "18 18 18"; // 색을 못 구했을 때 쓰는 페이지 배경색 (--color-bg)
+// 한 번 구한 색은 기억해 둔다. 고르는 과정의 카드와 결과 화면의 카드가 같은 색으로 바로 이어진다
+const tints = new Map<string, string>();
 
 // 포스터 아래쪽의 평균 색을 어둡게 눌러서 카드 바탕색으로 쓴다 (시안은 영화마다 정해 둔 색을 썼지만, 서버 응답에는 그 값이 없다).
 // 작은 포스터(w92)를 따로 받아 계산하고, 실패하면 기본색을 그대로 둔다.
-function usePosterTint(posterPath: string) {
-  const [tint, setTint] = useState(BASE_TINT);
+function usePosterTint(posterPath: string | undefined) {
+  const [found, setFound] = useState<{ path: string; tint: string } | null>(null);
 
   useEffect(() => {
+    if (!posterPath || tints.has(posterPath)) return;
     let alive = true;
     const img = new Image();
     img.crossOrigin = "anonymous"; // 다른 사이트의 이미지에서 색을 읽으려면 필요하다
@@ -46,7 +54,9 @@ function usePosterTint(posterPath: string) {
         const n = data.length / 4;
         // 흰 글자가 읽히도록 가장 밝은 채널을 80 아래로 누른다
         const scale = Math.min(1, 80 / Math.max(r / n, g / n, b / n, 1));
-        if (alive) setTint([r, g, b].map((v) => Math.round((v / n) * scale)).join(" "));
+        const tint = [r, g, b].map((v) => Math.round((v / n) * scale)).join(" ");
+        tints.set(posterPath, tint);
+        if (alive) setFound({ path: posterPath, tint });
       } catch {
         // 색을 읽지 못하면 기본색 그대로
       }
@@ -57,27 +67,25 @@ function usePosterTint(posterPath: string) {
     };
   }, [posterPath]);
 
-  return tint;
+  if (!posterPath) return BASE_TINT;
+  return tints.get(posterPath) ?? (found?.path === posterPath ? found.tint : BASE_TINT);
 }
 
 // 추천 카드 (v1 시안 기준 크기 240×336). 포스터가 카드 전체를 덮고, 아래쪽이 영화마다 다른 바탕색으로 번지며 글이 올라간다.
 // 카드 안에는 버튼을 넣지 않는다. 보러 가기는 카드 아래의 "볼 수 있는 곳" 줄이 맡는다.
-export default function FeelCard({ title, posterPath, meta, className = "" }: Props) {
-  const t = usePosterTint(posterPath);
+export default function FeelCard({ title, posterPath, image, tint, meta, className = "" }: Props) {
+  const read = usePosterTint(tint ? undefined : posterPath);
+  const t = tint ?? read;
+  const src = image ?? (posterPath ? tmdbImage(posterPath, "w500") : undefined);
   return (
     <article className={`relative h-[336px] w-[240px] shrink-0 overflow-hidden rounded-2xl bg-surface ${className}`}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={tmdbImage(posterPath, "w500")}
-        alt={`${title} ${copy.result.poster}`}
-        width={240}
-        height={336}
-        draggable={false}
-        className="absolute inset-0 size-full object-cover"
-      />
+      {src && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt={`${title} ${copy.result.poster}`} width={240} height={336} draggable={false} className="absolute inset-0 size-full object-cover" />
+      )}
       <div
         aria-hidden
-        className="absolute inset-0 transition-[background-image] duration-500"
+        className="absolute inset-0"
         style={{ backgroundImage: `linear-gradient(180deg, rgb(${t} / 0) 0%, rgb(${t} / 0) 42%, rgb(${t} / 0.86) 66%, rgb(${t} / 0.99) 84%, rgb(${t}) 100%)` }}
       />
       <div className="absolute inset-x-0 bottom-0 flex flex-col gap-2 p-3">

@@ -1,26 +1,30 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { flushSync } from "react-dom";
 import { ArrowRight, Phone, RotateCw } from "lucide-react";
-import type { OttId, Provider, RecommendSuccessV0 } from "@/types/api";
+import { EMOTION_DIRECTIONS, type DirectionId, type OttId, type Provider, type RecommendSuccessV0 } from "@/types/api";
 import { copy } from "@/content/copy";
 import { requestRecommend, warm, type ClientError } from "@/lib/client/api";
 import { track } from "@/lib/client/analytics";
 import { useStored } from "@/lib/client/storage";
+import FaceIcon from "./FaceIcon";
 import Orb, { type OrbState } from "./Orb";
 import OttPicker from "./OttPicker";
+import Picking from "./Picking";
 import Result, { type Feedback } from "./Result";
 import "./home.css";
 
-// input 입력 → reading 읽고 고르는 중 → result 결과(1편) / error 오류
+// input 입력 → reading 읽는 중(서버 응답을 기다린다) → direction 방향 한 번 묻기 → picking 고르는 과정 연출 → result 결과(1편) / error 오류
 // crisis: 힘든 마음이 느껴지는 글이면 영화보다 상담 안내가 먼저 나온다
-type Phase = "input" | "reading" | "crisis" | "error" | "result";
+type Phase = "input" | "reading" | "direction" | "picking" | "crisis" | "error" | "result";
 type Sent = { text: string; chipId?: string };
-type SendOpts = { skipCrisisCheck?: boolean };
+// skipDirection: 다시 추천받기는 같은 감정·같은 방향을 쓰고 방향을 다시 묻지 않는다 (설계 문서 화면 3)
+type SendOpts = { skipCrisisCheck?: boolean; skipDirection?: boolean };
 
 const INPUT_MAX = 300; // 서버도 같은 값으로 거절한다 (invalid_input)
 const LEAVE_MS = 150; // 화면이 바뀔 때 나가는 내용이 흐려지는 시간
-const MIN_READING_MS = 2500; // 응답이 빨라도 읽는 장면은 이만큼 보여 준다 (바로 나오면 미리 정해 둔 것처럼 보인다)
+const MIN_READING_MS = 1500; // 응답이 빨라도 읽는 장면은 이만큼 보여 준다 (v1 시안 값. 그 뒤에 고르는 과정 연출이 이어진다)
 const SLOW_AFTER_MS = 10_000; // 이만큼 넘게 기다리면 문구를 바꾼다
 
 // 다시 시도해도 소용없는 오류(오늘은 쉬어요, 입력 문제)에는 "다시 시도" 버튼을 보여 주지 않는다
@@ -129,18 +133,20 @@ export default function HomeShell() {
           cold_start: res.meta.cold_start,
           on_my_ott: res.meta.on_my_ott,
         });
-        // 새 추천이 화면에 뜰 때만 회차를 올린다. 실패하면 여기까지 오지 않으므로 값이 그대로 남는다 (측정 계획서 4-1)
-        recIndex.current += 1;
-        track("result_view", {
-          recommendation_id: res.recommendation_id,
-          emotion: res.emotion,
-          movie_id: res.movie.id,
-          rec_index: recIndex.current,
-          on_my_ott: res.meta.on_my_ott,
-        });
+        // ⚠️ 임시: 감정 읽기 API(/api/emotion)가 아직 없어서, 추천 응답에 들어 있는 감정으로 방향 질문을 보여 준다.
+        // 추천은 이미 정해진 뒤라, 여기서 고른 방향은 아직 추천에 반영되지 않는다. API가 생기면 "감정 읽기 → 방향 고르기 → 추천" 순서로 바꾼다.
+        if (opts?.skipDirection) {
+          // 고르는 과정을 바로 보여 준다. 결과 화면은 연출이 끝나면 나온다 (showResult)
+          swap(() => {
+            setResult(res);
+            setPhase("picking");
+          });
+          return;
+        }
+        track("direction_shown", { emotion: res.emotion, has_guess: false });
         swap(() => {
           setResult(res);
-          setPhase("result");
+          setPhase("direction");
         });
       } finally {
         window.clearTimeout(slowTimer);
@@ -149,6 +155,28 @@ export default function HomeShell() {
     },
     [myOtt, swap],
   );
+
+  // 고르는 과정 → 결과: 확정된 카드가 결과 화면의 카드 자리로 옮겨 간다(View Transitions).
+  // 지원하지 않는 브라우저와 움직임 줄이기 설정에서는 바로 바뀐다
+  const showResult = useCallback(() => {
+    if (!result) return;
+    // 결과가 실제로 화면에 뜨는 순간에 회차를 올리고 기록한다. 실패하면 여기까지 오지 않으므로 값이 그대로 남는다 (측정 계획서 4-1)
+    recIndex.current += 1;
+    track("result_view", {
+      recommendation_id: result.recommendation_id,
+      emotion: result.emotion,
+      movie_id: result.movie.id,
+      rec_index: recIndex.current,
+      on_my_ott: result.meta.on_my_ott,
+    });
+    const show = () => {
+      setPhase("result");
+      scroller.current?.scrollTo(0, 0);
+    };
+    const doc = document as Document & { startViewTransition?: (update: () => void) => unknown };
+    if (!doc.startViewTransition || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return show();
+    doc.startViewTransition(() => flushSync(show));
+  }, [result]);
 
   const send = (text: string, chipId?: string) => {
     const value = text.trim().slice(0, INPUT_MAX);
@@ -174,7 +202,20 @@ export default function HomeShell() {
   const retry = () => {
     // 버튼을 누른 화면의 회차를 보낸다. 첫 추천 화면에서 누르면 1 (측정 계획서 4-1)
     if (result) track("retry_click", { rec_index: recIndex.current, emotion: result.emotion });
-    resend();
+    if (lastSent.current) void request(lastSent.current, { ...lastOpts.current, skipDirection: true });
+  };
+
+  // 방향 칩을 골랐을 때. isSkip = "그냥 골라 주세요" (감정의 기본 방향을 쓴다)
+  const chooseDirection = (direction: DirectionId, isSkip: boolean) => {
+    if (!result) return;
+    track("direction_select", { emotion: result.emotion, direction, is_skip: isSkip, matched_guess: false });
+    swap(() => setPhase("picking"));
+  };
+
+  // "이 감정이 아니에요": 처음 화면으로 돌아가 다시 적게 한다
+  const wrongEmotion = () => {
+    if (result) track("emotion_retry", { emotion: result.emotion });
+    reset();
   };
 
   // 보러 가기 = 이 영화를 보기로 결정했다는 신호 (핵심 지표). 이동은 링크가 새 창으로 바로 하고, 여기서는 기록만 한다
@@ -210,7 +251,8 @@ export default function HomeShell() {
     setMyOtt(next);
   };
 
-  const orbState: OrbState = phase === "reading" ? "thinking" : "idle";
+  const big = phase !== "picking"; // 고르는 과정에서는 오브가 작아져 위로 물러나고, 카드가 무대를 차지한다
+  const orbState: OrbState = phase === "reading" || phase === "picking" ? "thinking" : phase === "direction" ? "speaking" : "idle";
   const orbTop = phase === "input" ? 36 : 12;
 
   return (
@@ -220,7 +262,7 @@ export default function HomeShell() {
       <span
         aria-hidden
         className={`home-glow pointer-events-none absolute left-1/2 size-[440px] rounded-full transition-[top,transform] duration-700 ease-out-expo motion-reduce:transition-none`}
-        style={{ top: 68 + orbTop + 66, transform: "translate(-50%, -50%)" }}
+        style={{ top: 68 + (big ? orbTop + 66 : 24), transform: `translate(-50%, -50%) scale(${big ? 1 : 0.5})` }}
       />
       )}
 
@@ -239,11 +281,11 @@ export default function HomeShell() {
         {phase !== "result" && (
         <div
           className="relative mx-auto w-40 shrink-0 transition-[height,margin] duration-700 ease-out-expo motion-reduce:transition-none"
-          style={{ height: 132, marginTop: orbTop }}
+          style={{ height: big ? 132 : 48, marginTop: big ? orbTop : 0 }}
         >
           <div
             className="absolute left-1/2 top-1/2 transition-transform duration-700 ease-out-expo motion-reduce:transition-none"
-            style={{ transform: "translate(-50%, -50%)" }}
+            style={{ transform: `translate(-50%, -50%) scale(${big ? 1 : 0.34})` }}
           >
             <Orb size={112} state={orbState} />
           </div>
@@ -322,13 +364,53 @@ export default function HomeShell() {
             </>
           )}
 
-          {phase === "reading" && (
+          {(phase === "reading" || phase === "direction") && (
             <div className="flex flex-1 flex-col px-4 pb-6">
               {/* 사용자가 한 말을 다시 보여 준다 */}
               <p className="mx-auto mt-4 max-w-[320px] text-center text-base leading-relaxed text-ink-muted">“{said}”</p>
-              <p role="status" className="mt-5 text-center font-serif text-lg leading-7">
-                {slow ? copy.reading.slow : copy.reading.status}
-              </p>
+
+              {phase === "reading" || !result ? (
+                <p role="status" className="mt-5 text-center font-serif text-lg leading-7">
+                  {slow ? copy.reading.slow : copy.reading.status}
+                </p>
+              ) : (
+                <>
+                  {/* 감정 방향 한 번 묻기 (v1 시안). 읽은 감정을 말해 주고, 그 감정에 맞는 방향 칩을 보여 준다 */}
+                  <div className="home-rise mt-5 text-center">
+                    <p className="font-serif text-xl leading-8">
+                      {copy.direction.lead} <span className="text-amber-soft">{copy.direction.feel[result.emotion]}</span>
+                    </p>
+                    <p id="dir-q" className="mt-1 text-sm text-ink-muted">
+                      {copy.direction.question}
+                    </p>
+                  </div>
+
+                  <ul aria-labelledby="dir-q" className="mt-6 flex flex-col items-stretch gap-2">
+                    {EMOTION_DIRECTIONS[result.emotion].options.map((dir, i) => (
+                      <li key={dir} className="home-rise" style={delay(0.08 + i * 0.06)}>
+                        {/* 왼쪽 표정은 방향의 종류를 한눈에 알려 준다 */}
+                        <button type="button" onClick={() => chooseDirection(dir, false)} className={`${chip} relative w-full justify-center px-12`}>
+                          <FaceIcon kind={dir} className="absolute left-4 top-1/2 -translate-y-1/2" />
+                          {(copy.direction.labels[result.emotion] as Partial<Record<DirectionId, string>>)[dir]}
+                        </button>
+                      </li>
+                    ))}
+                    <li className="home-rise" style={delay(0.08 + EMOTION_DIRECTIONS[result.emotion].options.length * 0.06)}>
+                      <button
+                        type="button"
+                        onClick={() => chooseDirection(EMOTION_DIRECTIONS[result.emotion].default, true)}
+                        className="flex min-h-11 w-full cursor-pointer items-center justify-center rounded-full text-sm text-ink-muted transition-colors duration-200 hover:text-ink"
+                      >
+                        {copy.direction.skip}
+                      </button>
+                    </li>
+                  </ul>
+
+                  <button type="button" onClick={wrongEmotion} className="mx-auto mt-auto min-h-11 cursor-pointer px-3 text-xs text-ink-muted underline underline-offset-4 hover:text-ink lg:mt-6">
+                    {copy.direction.notThis}
+                  </button>
+                </>
+              )}
             </div>
           )}
 
@@ -385,6 +467,10 @@ export default function HomeShell() {
                 </button>
               </div>
             </div>
+          )}
+
+          {phase === "picking" && result && (
+            <Picking key={result.recommendation_id} title={result.movie.title} posterPath={result.movie.poster_path} onDone={showResult} />
           )}
 
           {phase === "result" && result && <Result key={result.recommendation_id} result={result} onGo={goWatch} onRetry={retry} onFeedback={giveFeedback} onExpand={expandCandidates} />}

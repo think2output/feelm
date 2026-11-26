@@ -71,7 +71,7 @@ export default function Result({ result, onGo, onRetry, onFeedback, considered =
         <FeelCard
           title={m.title}
           posterPath={m.poster_path}
-          className="home-chosen"
+          className="home-chosen [view-transition-name:home-pick]"
           meta={
             <p className="flex items-center gap-x-1.5 text-xs leading-5 text-ink">
               {showRating && (
