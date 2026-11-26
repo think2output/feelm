@@ -367,6 +367,9 @@ export default function HomeShell() {
     if (result) track("candidates_expand", { rec_index: recIndex.current, emotion: result.emotion });
   };
 
+  // "의견 남기기"를 눌렀을 때. 같이 보내는 값은 없다 (측정 계획서 4-6)
+  const giveOpinion = () => track("opinion_click");
+
   const changeOtt = (next: OttId[]) => {
     // 사용자 속성을 먼저 바꿔서, 바로 뒤의 ott_select부터 새 값이 붙게 한다
     setMyOttProperty(next);
@@ -643,7 +646,7 @@ export default function HomeShell() {
             <Picking key={result.recommendation_id} title={result.movie.title} posterPath={result.movie.poster_path} onDone={showResult} />
           )}
 
-          {phase === "result" && result && <Result key={result.recommendation_id} result={result} onGo={goWatch} onRetry={retry} onFeedback={giveFeedback} onExpand={expandCandidates} />}
+          {phase === "result" && result && <Result key={result.recommendation_id} result={result} onGo={goWatch} onRetry={retry} onFeedback={giveFeedback} onExpand={expandCandidates} onOpinion={giveOpinion} />}
         </div>
       </main>
     </div>
