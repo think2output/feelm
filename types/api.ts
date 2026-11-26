@@ -1,5 +1,6 @@
 // 서버(동훈)와 화면(민주)의 약속: API 요청·응답 모양, 오류 코드, OTT ID, GA 이벤트 이름.
-// 2026-11-25 동훈·민주 협의 결과 기준 (v0 API만 확정, v1은 작업 시작 전에 추가).
+// 2026-11-25 동훈·민주 협의 결과 기준. 11/26 PRD 1.10(첫 배포 = 공개 버전)에 맞춰
+// 감정 읽기(/api/emotion)와 방향을 받는 추천 요청, "19" 배지 칸을 추가했다.
 // - 데이터 칸 이름은 snake_case (C6)
 // - 이미지는 TMDB 경로(`/abc.jpg`)만 보내고, 화면이 크기에 맞춰 주소 앞부분을 붙임 (C7)
 // - 화면 문구는 보내지 않음. 서버는 코드값만, 문장은 AI가 만든 것(말 걸기·추천 이유)만 보냄
@@ -98,6 +99,70 @@ export type RecommendSuccessV0 = {
 export type CrisisResponse = { ok: true; crisis: true };
 
 export type RecommendResponseV0 = RecommendSuccessV0 | CrisisResponse | ErrorResponse;
+
+// ══ 첫 배포(공개 버전) API ══════════════════════════════════
+// 위 V0 모양은 화면·서버가 아래 모양으로 옮기는 동안만 남겨 둔다(지금 코드가 바로 깨지지 않게).
+// 둘 다 옮기면 V0 타입은 작은 PR로 지운다.
+//
+// 흐름: 한 줄 입력 → ① POST /api/emotion (감정 읽기) → 화면이 방향 칩을 보여줌
+//       → 사용자가 칩 선택 → ② POST /api/recommend (방향을 붙여 추천)
+
+// ── ① 감정 읽기 요청: POST /api/emotion ────────────────────
+export type EmotionRequest = {
+  text: string;                // 사용자 문장 1~300자. 칩을 눌렀으면 칩 문장 (서버·DB·GA에 저장하지 않음)
+  chip_id?: string;            // 예시 칩을 눌러 보냈을 때만
+  skip_crisis_check?: boolean; // 위기 안내에서 "영화 추천 계속 볼게요"를 누른 뒤 같은 문장으로 다시 보낼 때
+};
+
+// ── ① 감정 읽기 응답 ──────────────────────────────────────
+export type EmotionSuccess = {
+  ok: true;
+  crisis?: false;
+  // null = 4초 안에 못 읽음(시간 초과·AI 오류). 화면은 "한 번만 골라 줄래?"와 감정 목록 칩을 보여주고,
+  // 사용자가 고른 감정으로 방향 칩을 이어서 보여준다 (설계 문서 "시간 예산").
+  emotion: EmotionId | null;
+  // AI가 문장에서 짐작한 방향. 항상 EMOTION_DIRECTIONS[emotion].options 안의 값이고, 없으면 null.
+  // 화면은 이 칩을 미리 강조한다. emotion이 null이면 이것도 null.
+  direction_guess: DirectionId | null;
+  // 사용자 문장에 실제로 들어 있는 감정 단어(밑줄 표시용). 서버가 문장에 있는지 확인한 것만 보냄. 없으면 빈 배열
+  keywords: string[];
+};
+
+export type EmotionResponse = EmotionSuccess | CrisisResponse | ErrorResponse;
+
+// ── ② 추천 요청: POST /api/recommend ──────────────────────
+// 위기 확인은 ①에서 끝났으므로 ②에서는 다시 하지 않는다.
+export type RecommendRequest = {
+  text: string;                // ①과 같은 문장 (저장하지 않음)
+  chip_id?: string;
+  my_ott: OttId[];             // 빈 배열 = "상관없어요". 첫 배포부터 서버가 이 OTT로 거름
+  emotion: EmotionId;          // ①의 emotion, 또는 ①이 null이라 사용자가 직접 고른 감정
+  // 사용자가 고른 방향. "그냥 골라 주세요"면 화면이 direction_guess ?? EMOTION_DIRECTIONS[emotion].default를 넣어 보냄
+  direction: DirectionId;
+};
+
+// ── ② 추천 응답 ───────────────────────────────────────────
+export type RecommendSuccess = {
+  ok: true;
+  recommendation_id: string;
+  emotion: EmotionId;          // 요청의 emotion 그대로 (GA용)
+  direction: DirectionId;      // 요청의 direction 그대로 (GA용)
+  message: string;             // 말 걸기 (AI 문장, 고른 방향을 반영)
+  movie: Movie & {
+    reason: string;            // 추천 이유 (AI 문장)
+    providers: Provider[];
+    // 한국 등급이 청소년관람불가면 true → 화면이 제목 옆에 "19" 배지. 등급 정보가 없으면 false.
+    // TMDB의 adult(성인물)와는 다른 값이다. 성인물은 서버가 후보에서 아예 뺀다.
+    adult_only: boolean;
+  };
+  meta: {                      // 서버만 아는 값. 화면이 GA로 그대로 보냄
+    latency_ms: number;
+    cold_start: boolean;
+    on_my_ott: boolean;
+  };
+};
+
+export type RecommendResponse = RecommendSuccess | ErrorResponse;
 
 // ── 서버 깨우기: GET /api/warm ────────────────────────────
 // 첫 화면이 열릴 때 1번 부름. 응답은 기다리지 않아도 됨.
