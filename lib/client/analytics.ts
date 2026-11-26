@@ -25,9 +25,20 @@ export const TEAM_KEY = "feelm:team";
 // 내 OTT를 기억하는 브라우저 저장소 이름. 값은 OTT ID 배열(JSON)이고, 빈 배열은 "상관없어요"다
 export const MY_OTT_KEY = "feelm:my_ott";
 
-/** 고른 OTT를 GA로 보내는 글자 모양으로 바꾼다. 예: "netflix,tving". "상관없어요"는 "any" */
+/** 고를 수 있는 OTT 개수 (types/api.ts의 OttId 6개). 다 고르면 "all"로 보낸다 */
+export const OTT_TOTAL = 6;
+
+/**
+ * 고른 OTT를 GA로 보내는 글자 모양으로 바꾼다 (서영 확인, 2026-11-26).
+ * - 알파벳순으로 정렬한다: 고른 순서가 달라도 같은 조합이면 같은 값이 되게 (예: "netflix,tving")
+ * - 다 고르면 "all": GA 사용자 속성은 36자까지라 6개를 다 쓰면(41자) 뒤가 잘린다. 5개까지는 가장 길어도 35자
+ * - "상관없어요"는 "any"
+ */
 export function ottValue(list: readonly string[]) {
-  return list.join(",") || "any";
+  const sorted = [...new Set(list)].sort();
+  if (sorted.length === 0) return "any";
+  if (sorted.length >= OTT_TOTAL) return "all";
+  return sorted.join(",");
 }
 
 function isInternal() {

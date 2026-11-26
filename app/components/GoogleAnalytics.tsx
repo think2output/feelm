@@ -1,5 +1,5 @@
 import Script from "next/script";
-import { APP_VERSION, GA_ID, MY_OTT_KEY, TEAM_KEY } from "@/lib/client/analytics";
+import { APP_VERSION, GA_ID, MY_OTT_KEY, OTT_TOTAL, TEAM_KEY } from "@/lib/client/analytics";
 
 // GA4 설치 (측정 계획서 1번). 측정 ID는 브라우저에 그대로 보이는 공개 값이다.
 // 실제 서비스 주소에서만 붙인다. 내 컴퓨터와 PR 미리보기 주소의 테스트 클릭이 실제 데이터에 섞이지 않게 하려는 것.
@@ -29,7 +29,11 @@ window.gtag = function () { window.dataLayer.push(arguments); };
   var myOtt = null;
   try {
     var saved = JSON.parse(localStorage.getItem(${JSON.stringify(MY_OTT_KEY)}) || "null");
-    if (Array.isArray(saved)) myOtt = saved.join(",") || "any";
+    if (Array.isArray(saved)) {
+      // lib/client/analytics.ts의 ottValue와 같은 규칙: 알파벳순, 다 고르면 all, 상관없어요는 any
+      var picked = saved.filter(function (v, i) { return saved.indexOf(v) === i; }).sort();
+      myOtt = picked.length === 0 ? "any" : picked.length >= ${OTT_TOTAL} ? "all" : picked.join(",");
+    }
   } catch (e) {}
   window[off] = true;
   window.gtag("js", new Date());
