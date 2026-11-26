@@ -1,5 +1,8 @@
 import { handleEmotion } from "@/lib/server/emotion";
 
+// Vercel 함수 최대 실행 시간(초). 감정 읽기는 4초 예산이지만 처음 뜰 때(cold start) 시간을 감안해 넉넉히 둔다.
+export const maxDuration = 10;
+
 // API 입구만 담당해요. 처리 로직은 lib/server/emotion.ts에 있어요.
 export async function POST(request: Request) {
   let raw: unknown;
@@ -10,6 +13,6 @@ export async function POST(request: Request) {
   }
   // Vercel이 넣어 주는 실제 접속 IP. 여러 개면 첫 번째가 사용자예요.
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "unknown";
-  const { status, body } = handleEmotion(raw, ip);
+  const { status, body } = await handleEmotion(raw, ip);
   return Response.json(body, { status });
 }
