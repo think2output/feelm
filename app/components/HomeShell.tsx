@@ -7,6 +7,7 @@ import { EMOTION_DIRECTIONS, EMOTIONS, type DirectionId, type EmotionId, type Ot
 import { copy } from "@/content/copy";
 import { requestEmotion, requestRecommend, warm, type ClientError } from "@/lib/client/api";
 import { MY_OTT_KEY, ottValue, setMyOttProperty, track } from "@/lib/client/analytics";
+import { nextRecIndex } from "@/lib/client/recIndex";
 import { useStored } from "@/lib/client/storage";
 import FaceIcon from "./FaceIcon";
 import Orb, { type OrbState } from "./Orb";
@@ -249,7 +250,7 @@ export default function HomeShell() {
   const showResult = useCallback(() => {
     if (!result) return;
     // 결과가 실제로 화면에 뜨는 순간에 회차를 올리고 기록한다. 실패하면 여기까지 오지 않으므로 값이 그대로 남는다 (측정 계획서 4-1)
-    recIndex.current += 1;
+    recIndex.current = nextRecIndex(); // 새로고침해도 이어지게 탭 저장소에 기억한다 (lib/client/recIndex.ts)
     track("result_view", {
       recommendation_id: result.recommendation_id,
       emotion: result.emotion,
