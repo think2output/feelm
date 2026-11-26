@@ -1,5 +1,5 @@
 import Script from "next/script";
-import { APP_VERSION, GA_ID, TEAM_KEY } from "@/lib/client/analytics";
+import { APP_VERSION, GA_ID, MY_OTT_KEY, TEAM_KEY } from "@/lib/client/analytics";
 
 // GA4 설치 (측정 계획서 1번). 측정 ID는 브라우저에 그대로 보이는 공개 값이다.
 // 실제 서비스 주소에서만 붙인다. 내 컴퓨터와 PR 미리보기 주소의 테스트 클릭이 실제 데이터에 섞이지 않게 하려는 것.
@@ -11,6 +11,8 @@ import { APP_VERSION, GA_ID, TEAM_KEY } from "@/lib/client/analytics";
 //       ④ page_view를 직접 보낸다. set으로 정한 traffic_type은 스크롤 같은 자동 이벤트에도 붙는다.
 // - app_version: 서비스 버전 (계획서 2-1)
 // - traffic_type=internal: 팀원 접속 표시. ?team=1로 한 번 들어오면 브라우저에 기억한다 (계획서 2-3). ?team=0이면 지운다
+// - 사용자 속성 my_ott: 전에 고른 OTT가 브라우저에 남아 있으면 page_view부터 붙인다 (계획서 7번). 고르는 순간에는 화면 코드가 다시 정한다.
+//   이것도 config가 아니라 set으로 정한다 (config에 넣으면 적용되지 않는다)
 const init = `
 window.dataLayer = window.dataLayer || [];
 window.gtag = function () { window.dataLayer.push(arguments); };
@@ -24,9 +26,15 @@ window.gtag = function () { window.dataLayer.push(arguments); };
     if (team === "0") localStorage.removeItem(${JSON.stringify(TEAM_KEY)});
     internal = localStorage.getItem(${JSON.stringify(TEAM_KEY)}) === "1";
   } catch (e) {}
+  var myOtt = null;
+  try {
+    var saved = JSON.parse(localStorage.getItem(${JSON.stringify(MY_OTT_KEY)}) || "null");
+    if (Array.isArray(saved)) myOtt = saved.join(",") || "any";
+  } catch (e) {}
   window[off] = true;
   window.gtag("js", new Date());
   if (internal) window.gtag("set", { traffic_type: "internal" });
+  if (myOtt) window.gtag("set", "user_properties", { my_ott: myOtt });
   window.gtag("config", id);
   window.dataLayer.push(function () { window[off] = false; });
   window.gtag("event", "page_view", { app_version: ${JSON.stringify(APP_VERSION)} });

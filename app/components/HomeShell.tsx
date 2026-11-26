@@ -6,7 +6,7 @@ import { ArrowRight, Phone, RotateCw } from "lucide-react";
 import { EMOTION_DIRECTIONS, type DirectionId, type OttId, type Provider, type RecommendSuccessV0 } from "@/types/api";
 import { copy } from "@/content/copy";
 import { requestRecommend, warm, type ClientError } from "@/lib/client/api";
-import { track } from "@/lib/client/analytics";
+import { MY_OTT_KEY, ottValue, setMyOttProperty, track } from "@/lib/client/analytics";
 import { useStored } from "@/lib/client/storage";
 import FaceIcon from "./FaceIcon";
 import Orb, { type OrbState } from "./Orb";
@@ -43,7 +43,7 @@ export default function HomeShell() {
   const [result, setResult] = useState<RecommendSuccessV0 | null>(null);
   const [leaving, setLeaving] = useState(false);
   // 내 OTT는 브라우저에 기억한다. null = 아직 고른 적 없음, 빈 배열 = "상관없어요"
-  const [myOtt, setMyOtt, ottReady] = useStored<OttId[] | null>("feelm:my_ott", null);
+  const [myOtt, setMyOtt, ottReady] = useStored<OttId[] | null>(MY_OTT_KEY, null);
 
   const seq = useRef(0); // 요청 번호. 오래된 응답이 새 화면을 덮어쓰지 못하게 한다
   const inFlight = useRef(false);
@@ -252,7 +252,9 @@ export default function HomeShell() {
   };
 
   const changeOtt = (next: OttId[]) => {
-    track("ott_select", { providers: next.join(",") || "any", is_first: myOtt === null });
+    // 사용자 속성을 먼저 바꿔서, 바로 뒤의 ott_select부터 새 값이 붙게 한다
+    setMyOttProperty(next);
+    track("ott_select", { providers: ottValue(next), is_first: myOtt === null });
     setMyOtt(next);
   };
 
