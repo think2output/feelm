@@ -14,6 +14,8 @@ type Props = {
   tint?: string;
   /** 제목 아래의 근거 한 줄 (평점·상영시간·장르) 또는 소개 두 줄 */
   meta?: ReactNode;
+  /** 한국 등급이 청소년관람불가면 제목 옆에 "19" 배지를 붙인다 (설계 문서 1.10) */
+  adultOnly?: boolean;
   className?: string;
 };
 
@@ -73,7 +75,7 @@ function usePosterTint(posterPath: string | undefined) {
 
 // 추천 카드 (v1 시안 기준 크기 240×336). 포스터가 카드 전체를 덮고, 아래쪽이 영화마다 다른 바탕색으로 번지며 글이 올라간다.
 // 카드 안에는 버튼을 넣지 않는다. 보러 가기는 카드 아래의 "볼 수 있는 곳" 줄이 맡는다.
-export default function FeelCard({ title, posterPath, image, tint, meta, className = "" }: Props) {
+export default function FeelCard({ title, posterPath, image, tint, meta, adultOnly = false, className = "" }: Props) {
   const read = usePosterTint(tint ? undefined : posterPath);
   const t = tint ?? read;
   const src = image ?? (posterPath ? tmdbImage(posterPath, "w500") : undefined);
@@ -89,7 +91,15 @@ export default function FeelCard({ title, posterPath, image, tint, meta, classNa
         style={{ backgroundImage: `linear-gradient(180deg, rgb(${t} / 0) 0%, rgb(${t} / 0) 42%, rgb(${t} / 0.86) 66%, rgb(${t} / 0.99) 84%, rgb(${t}) 100%)` }}
       />
       <div className="absolute inset-x-0 bottom-0 flex flex-col gap-2 p-3">
-        <h1 className="truncate font-serif text-base font-semibold leading-6">{title}</h1>
+        <div className="flex items-center gap-1.5">
+          <h1 className="min-w-0 truncate font-serif text-base font-semibold leading-6">{title}</h1>
+          {adultOnly && (
+            <span className="shrink-0 rounded bg-adult px-1 text-[11px] font-bold leading-[18px] text-white">
+              <span aria-hidden>{copy.result.adultBadge}</span>
+              <span className="sr-only">{copy.result.adultLabel}</span>
+            </span>
+          )}
+        </div>
         {meta}
       </div>
     </article>

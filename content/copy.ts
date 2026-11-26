@@ -48,7 +48,24 @@ export const copy = {
   // 보낸 뒤: 읽는 중 · 결과 · 오류
   reading: {
     status: "이야기를 다시 읽고 있어요…",
+    finding: "어울리는 영화를 찾고 있어요…", // 방향을 고른 뒤 추천을 기다릴 때 (임시 문구)
     slow: "조금만 더 고민할게요",
+  },
+  // 감정을 못 읽었을 때 직접 고르는 화면 (임시 문구. 시안이 없어서 민주가 채워 둠)
+  emotionPick: {
+    title: "지금 마음을 한 번만 골라 주실래요?",
+    guide: "가장 가까운 걸 고르면 거기서부터 골라 드릴게요.",
+    labels: {
+      sad: "슬퍼요",
+      tired: "지쳤어요",
+      anxious: "불안해요",
+      angry: "화가 나요",
+      lonely: "외로워요",
+      listless: "축 처져요",
+      excited: "설레요",
+      happy: "기뻐요",
+    } satisfies Record<EmotionId, string>,
+    back: "다시 적을게요",
   },
   // 감정 방향 한 번 묻기 (임시 문구. v1 시안에서 가져옴)
   direction: {
@@ -88,6 +105,8 @@ export const copy = {
     again: "처음으로",
     // 결과 화면 (임시 문구. v1 시안에서 가져옴)
     poster: "포스터", // 포스터 이미지 설명: "기생충 포스터"
+    adultBadge: "19", // 청소년관람불가 영화의 제목 옆 배지
+    adultLabel: "청소년 관람불가",
     ratingSource: "TMDB", // 평점 줄: "★ 8.5 TMDB 1.8만 명"
     tenThousand: "만",
     votesUnit: "명",

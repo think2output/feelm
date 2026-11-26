@@ -2,14 +2,14 @@
 
 import { useState, type CSSProperties } from "react";
 import { ChevronDown, Star, ThumbsDown, ThumbsUp } from "lucide-react";
-import type { Provider, RecommendSuccessV0 } from "@/types/api";
+import type { Provider, RecommendSuccess } from "@/types/api";
 import { copy } from "@/content/copy";
 import FeelCard from "./FeelCard";
 import Orb from "./Orb";
 import WatchRow from "./WatchRow";
 
 type Props = {
-  result: RecommendSuccessV0;
+  result: RecommendSuccess;
   onGo: (provider: Provider) => void;
   onRetry: () => void;
   /** 좋아요·싫어요를 눌렀을 때 (GA feedback_like / feedback_dislike) */
@@ -71,6 +71,7 @@ export default function Result({ result, onGo, onRetry, onFeedback, considered =
         <FeelCard
           title={m.title}
           posterPath={m.poster_path}
+          adultOnly={m.adult_only}
           className="home-chosen [view-transition-name:home-pick]"
           meta={
             <p className="flex items-center gap-x-1.5 text-xs leading-5 text-ink">
