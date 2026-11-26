@@ -1,0 +1,143 @@
+import { expect, test } from "@playwright/test";
+import { copy, goToResult, mockApi, overflowsSideways, provider, recommendOk, retryCard } from "./helpers";
+
+// 결과 화면: 값이 없을 때의 빈 칸 처리, 배지, 반응, 의견 남기기 (개발 가이드 7절 "빈 화면")
+const card = (page: import("@playwright/test").Page) => page.locator("article").first();
+
+test.describe("결과 화면의 빈 값 처리", () => {
+  test("평점과 상영시간이 있으면 카드에 보여 준다", async ({ page }) => {
+    await mockApi(page);
+    await goToResult(page);
+    await expect(card(page)).toContainText("8.5");
+    await expect(card(page)).toContainText(`${copy.result.ratingSource} 1.8${copy.result.tenThousand} ${copy.result.votesUnit}`);
+    await expect(card(page)).toContainText(`132${copy.result.runtimeUnit}`);
+    await expect(card(page)).toContainText("코미디");
+  });
+
+  test("평점이 없으면 평점 칸만 빠진다", async ({ page }) => {
+    await mockApi(page, { recommend: recommendOk({ rating: null, vote_count: 0 }) });
+    await goToResult(page);
+    await expect(card(page)).not.toContainText(copy.result.ratingSource);
+    await expect(card(page)).toContainText(`132${copy.result.runtimeUnit}`);
+  });
+
+  test("평가한 사람이 100명 미만이면 평점을 숨긴다", async ({ page }) => {
+    await mockApi(page, { recommend: recommendOk({ rating: 9.9, vote_count: 99 }) });
+    await goToResult(page);
+    await expect(card(page)).not.toContainText("9.9");
+    await expect(card(page)).not.toContainText(copy.result.ratingSource);
+  });
+
+  test("상영시간·장르가 없어도 화면이 깨지지 않는다", async ({ page }) => {
+    await mockApi(page, { recommend: recommendOk({ runtime: null, genres: [], rating: null, vote_count: 0 }) });
+    await goToResult(page);
+    await expect(page.getByRole("heading", { name: "기생충" })).toBeVisible();
+    await expect(card(page)).not.toContainText(copy.result.runtimeUnit);
+    expect(await overflowsSideways(page)).toBe(false);
+  });
+
+  test("제목과 줄거리가 아주 길어도 가로로 넘치지 않는다", async ({ page }) => {
+    const longTitle = "세상에서 가장 긴 제목을 가진 영화의 아주아주 긴 한국어 제목 그리고 부제";
+    await mockApi(page, { recommend: recommendOk({ title: longTitle, overview: "줄거리가 아주 깁니다. ".repeat(60), reason: "고른 이유도 깁니다. ".repeat(20) }) });
+    await goToResult(page);
+    await expect(page.getByRole("heading", { name: longTitle })).toBeVisible();
+    expect(await overflowsSideways(page)).toBe(false);
+  });
+
+  test("볼 수 있는 곳이 여러 곳이면 모두 보러 가기로 나오고, 개수를 알려 준다", async ({ page }) => {
+    await mockApi(page, { recommend: recommendOk({ providers: [provider("netflix"), provider("wavve"), provider("watcha")] }) });
+    await goToResult(page);
+    await expect(page.locator('section a[target="_blank"]')).toHaveCount(3);
+    await expect(page.getByText(`3${copy.result.watch.count}`)).toBeVisible();
+    await expect(page.getByRole("link", { name: new RegExp(`${copy.ott.names.wavve}${copy.result.watch.go}`) })).toHaveAttribute("href", "https://example.com/watch/wavve");
+    expect(await overflowsSideways(page)).toBe(false);
+  });
+});
+
+test.describe("청소년 관람불가 배지", () => {
+  test('청소년관람불가 영화는 제목 옆에 "19" 배지가 붙는다', async ({ page }) => {
+    await mockApi(page, { recommend: recommendOk({ adult_only: true }) });
+    await goToResult(page);
+    await expect(card(page).getByText(copy.result.adultLabel)).toBeAttached();
+    await expect(card(page).getByText(copy.result.adultBadge, { exact: true })).toBeVisible();
+  });
+
+  test("그 밖의 영화에는 배지가 없다", async ({ page }) => {
+    await mockApi(page);
+    await goToResult(page);
+    await expect(card(page).getByText(copy.result.adultLabel)).toHaveCount(0);
+  });
+});
+
+test.describe("반응 카드", () => {
+  test("반응을 고르면 감사 문구가 나오고 다시 고를 수 없다. 새 추천을 받으면 처음 상태로 돌아온다", async ({ page }) => {
+    await mockApi(page);
+    await goToResult(page);
+    const like = page.getByRole("button", { name: copy.result.feedback.like });
+    const dislike = page.getByRole("button", { name: copy.result.feedback.dislike });
+
+    await expect(page.getByText(copy.result.feedback.label)).toBeVisible();
+    await dislike.click();
+    await expect(page.getByText(copy.result.feedback.thanks)).toBeVisible();
+    await expect(like).toBeDisabled();
+    await expect(dislike).toBeDisabled();
+
+    await retryCard(page).click();
+    await expect(page.getByText(copy.result.feedback.label)).toBeVisible();
+    await expect(page.getByRole("button", { name: copy.result.feedback.like })).toBeEnabled();
+  });
+});
+
+test.describe("서비스 의견 남기기", () => {
+  test("만족도를 골라야 보낼 수 있고, 보내면 구글폼으로 전송된 뒤 감사 문구가 나온다", async ({ page }) => {
+    await mockApi(page);
+    let sent = "";
+    await page.route(/docs\.google\.com/, (route) => {
+      sent = decodeURIComponent((route.request().postData() ?? "").replace(/\+/g, " "));
+      return route.fulfill({ status: 200, body: "ok" });
+    });
+    await goToResult(page);
+
+    await page.getByRole("button", { name: copy.result.opinion }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading", { name: copy.opinion.title })).toBeVisible();
+    await expect(dialog.getByText(copy.opinion.privacy)).toBeVisible(); // 개인정보를 적지 말라는 안내
+
+    const submit = dialog.getByRole("button", { name: copy.opinion.submit });
+    await expect(submit).toBeDisabled();
+    await dialog.getByRole("radio", { name: copy.opinion.scale[3], exact: true }).click();
+    await dialog.getByRole("textbox").fill("추천이 마음에 들었어요");
+    await submit.click();
+
+    await expect(dialog.getByRole("status")).toContainText(copy.opinion.done.split("\n")[0]);
+    expect(sent).toContain("=4"); // 만족도 4
+    expect(sent).toContain("추천이 마음에 들었어요");
+  });
+
+  test("보내기에 실패하면 알려 주고 구글폼 링크를 안내한다", async ({ page }) => {
+    await mockApi(page);
+    await page.route(/docs\.google\.com/, (route) => route.abort());
+    await goToResult(page);
+    await page.getByRole("button", { name: copy.result.opinion }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("radio", { name: copy.opinion.scale[0], exact: true }).click();
+    await dialog.getByRole("button", { name: copy.opinion.submit }).click();
+
+    await expect(dialog.getByRole("alert")).toContainText(copy.opinion.failed);
+    await expect(dialog.getByRole("link", { name: copy.opinion.openForm })).toHaveAttribute("target", "_blank");
+  });
+
+  test("Esc로 닫으면 쓰던 내용이 비워진다", async ({ page }) => {
+    await mockApi(page);
+    await goToResult(page);
+    const open = page.getByRole("button", { name: copy.result.opinion });
+    await open.click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("textbox").fill("닫으면 지워져야 하는 글");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    await open.click();
+    await expect(dialog.getByRole("textbox")).toHaveValue("");
+  });
+});

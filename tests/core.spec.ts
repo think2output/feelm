@@ -1,0 +1,124 @@
+import { expect, test } from "@playwright/test";
+import { SENTENCE, copy, emotionOk, goToResult, input, mockApi, overflowsSideways, provider, recommendOk, retryCard, send, skipButton } from "./helpers";
+
+// 핵심 흐름: 입력 → 방향 → 결과 → 보러 가기 (개발 가이드 7절 "배포 전마다")
+test.describe("핵심 흐름", () => {
+  test("문장을 보내고 방향을 고르면 한 편을 추천받고, 보러 가기가 OTT로 이어진다", async ({ page }) => {
+    const calls = await mockApi(page);
+    await page.goto("/");
+    await send(page);
+
+    // 방향 고르기: 읽은 감정을 말해 주고, 그 감정의 방향 칩을 보여 준다
+    await expect(page.getByText(`${copy.direction.lead} ${copy.direction.feel.tired}`)).toBeVisible();
+    await expect(page.getByText(copy.direction.question)).toBeVisible();
+    // 문장 속 감정 단어에 밑줄
+    await expect(page.locator("span.underline", { hasText: "지쳤" })).toBeVisible();
+    expect(calls.emotion).toEqual([{ text: SENTENCE }]);
+    expect(calls.recommend).toHaveLength(0); // 방향을 고르기 전에는 추천을 요청하지 않는다
+
+    await page.getByRole("button", { name: copy.direction.labels.tired.energy }).click();
+
+    // 결과: 말 걸기, 제목, 고른 이유, 줄거리, 출처 표시
+    await expect(retryCard(page)).toBeVisible();
+    expect(calls.recommend).toEqual([{ text: SENTENCE, my_ott: [], emotion: "tired", direction: "energy" }]);
+    await expect(page.getByText("오늘 많이 지쳤군요. 생각을 잠깐 내려놓을 영화를 골랐어요.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "기생충" })).toBeVisible();
+    await expect(page.getByText("몰입해서 다른 생각을 잊게 해 줄 영화예요.")).toBeVisible();
+    await expect(page.getByText(copy.result.watch.source)).toBeVisible(); // JustWatch 제공 (필수 표시)
+    await expect(page.getByText(copy.result.tmdbNotice)).toBeVisible(); // TMDB 출처 (필수 표시)
+
+    // 보러 가기: 새 창으로, 서버가 준 주소 그대로
+    const watch = page.getByRole("link", { name: new RegExp(`${copy.ott.names.netflix}${copy.result.watch.go}`) });
+    await expect(watch).toHaveAttribute("href", "https://example.com/watch/netflix");
+    await expect(watch).toHaveAttribute("target", "_blank");
+    await expect(watch).toHaveAttribute("rel", /noopener/);
+
+    expect(await overflowsSideways(page)).toBe(false);
+  });
+
+  test("예시 칩을 누르면 그 문장과 칩 ID가 바로 보내진다", async ({ page }) => {
+    const calls = await mockApi(page);
+    await page.goto("/");
+    await page.getByRole("button", { name: copy.chips[0].label, exact: true }).click();
+    await expect(skipButton(page)).toBeVisible();
+    expect(calls.emotion).toEqual([{ text: copy.chips[0].label, chip_id: copy.chips[0].id }]);
+  });
+
+  test('"그냥 골라 주세요"는 AI가 짐작한 방향을 쓰고, 짐작이 없으면 감정의 기본 방향을 쓴다', async ({ page }) => {
+    const calls = await mockApi(page, {
+      emotion: (_body, nth) => (nth === 1 ? emotionOk({ emotion: "sad", direction_guess: "cry", keywords: [] }) : emotionOk({ emotion: "sad", direction_guess: null, keywords: [] })),
+    });
+    await goToResult(page);
+    expect(calls.recommend[0]).toMatchObject({ emotion: "sad", direction: "cry" }); // 짐작한 방향
+
+    await page.getByRole("button", { name: copy.logoLabel }).filter({ visible: true }).click();
+    await send(page);
+    await skipButton(page).click();
+    await retryCard(page).waitFor();
+    expect(calls.recommend[1]).toMatchObject({ emotion: "sad", direction: "comfort" }); // sad의 기본 방향
+  });
+
+  test("다른 영화 추천은 같은 감정·방향으로 추천만 다시 받고, 방향을 다시 묻지 않는다", async ({ page }) => {
+    const calls = await mockApi(page, {
+      recommend: (_body, nth) => recommendOk({ title: nth === 1 ? "기생충" : "리틀 포레스트" }),
+    });
+    await goToResult(page);
+    await retryCard(page).click();
+
+    await expect(page.getByRole("heading", { name: "리틀 포레스트" })).toBeVisible();
+    expect(calls.emotion).toHaveLength(1); // 감정 읽기는 다시 하지 않는다
+    expect(calls.recommend).toHaveLength(2);
+    expect(calls.recommend[1]).toEqual(calls.recommend[0]);
+    await expect(skipButton(page)).toHaveCount(0);
+  });
+
+  test("고른 내 OTT가 추천 요청에 들어가고, 새로고침해도 기억된다", async ({ page }) => {
+    const calls = await mockApi(page, { recommend: recommendOk({ providers: [provider("watcha"), provider("tving", { is_my_ott: true })] }) });
+    await page.goto("/");
+    await page.getByRole("button", { name: copy.ott.names.netflix }).click();
+    await page.getByRole("button", { name: copy.ott.names.tving }).click();
+    await send(page);
+    await skipButton(page).click();
+    await retryCard(page).waitFor();
+    expect(calls.recommend[0]).toMatchObject({ my_ott: ["netflix", "tving"] });
+
+    // 내 OTT에 있는 곳이 보러 가기 맨 앞에 온다
+    await expect(page.locator('section a[target="_blank"]').first()).toContainText(copy.ott.names.tving);
+
+    await page.reload();
+    await expect(page.getByRole("button", { name: new RegExp(copy.ott.edit) })).toContainText(`${copy.ott.names.netflix} · ${copy.ott.names.tving}`);
+  });
+
+  test("로고를 누르면 처음 화면으로 돌아간다", async ({ page }) => {
+    await mockApi(page);
+    await goToResult(page);
+    await page.getByRole("button", { name: copy.logoLabel }).filter({ visible: true }).click();
+    await expect(input(page)).toBeVisible();
+    await expect(input(page)).toHaveValue("");
+  });
+
+  test("사용자가 쓴 문장은 주소와 페이지 제목에 들어가지 않는다", async ({ page }) => {
+    await mockApi(page);
+    await goToResult(page);
+    expect(decodeURIComponent(page.url())).not.toContain("지쳤");
+    expect(await page.title()).not.toContain("지쳤");
+  });
+});
+
+// 고르는 과정 연출: 다른 테스트는 움직임 줄이기 설정으로 짧게 넘기므로, 평소 설정으로 한 번 끝까지 본다
+test.describe("고르는 과정 연출", () => {
+  test.use({ reducedMotion: "no-preference" });
+  test.setTimeout(60_000);
+
+  test("후보를 비교하다가 한 편을 고르고 결과로 넘어간다", async ({ page }) => {
+    await mockApi(page);
+    await page.goto("/");
+    await send(page);
+    await skipButton(page).click();
+
+    await expect(page.getByRole("status").filter({ hasText: copy.picking.comparing(5) })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: copy.picking.chosen })).toBeVisible({ timeout: 20_000 });
+    await expect(retryCard(page)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("heading", { name: "기생충" })).toBeVisible();
+  });
+});
