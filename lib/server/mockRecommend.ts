@@ -1,5 +1,5 @@
 import "server-only";
-import type { ApiError, OttId, RecommendSuccessV0 } from "@/types/api";
+import type { ApiError, OttId, RecommendRequest, RecommendSuccess, RecommendSuccessV0 } from "@/types/api";
 
 // 가짜 응답 단계 전용 파일. 실제 AI·TMDB 연결이 끝나면 이 파일을 지워요.
 // 화면이 실제 API 주소로 먼저 연결해 볼 수 있게, 약속(types/api.ts) 모양 그대로 고정된 값을 돌려줘요.
@@ -31,7 +31,7 @@ const MOCK_MOVIE: RecommendSuccessV0["movie"] = {
   ],
 };
 
-export function mockRecommend(
+export function mockRecommendV0(
   myOtt: OttId[],
   coldStart: boolean,
   startedAt: number,
@@ -43,6 +43,25 @@ export function mockRecommend(
     emotion: "tired",
     message: "[가짜 응답] 오늘 많이 지쳤구나. 생각을 잠깐 내려놓을 영화를 골라 봤어요.",
     movie: { ...MOCK_MOVIE, providers },
+    meta: {
+      latency_ms: Date.now() - startedAt,
+      cold_start: coldStart,
+      on_my_ott: providers.some((p) => p.is_my_ott),
+    },
+  };
+}
+
+// 첫 배포 모양의 가짜 추천. 요청의 감정·방향을 그대로 돌려주고, 영화는 위와 같은 한 편이에요.
+// 화면이 "19" 배지를 확인할 수 있게, 문장이 "테스트:adult"면 adult_only를 true로 줘요.
+export function mockRecommend(req: RecommendRequest, coldStart: boolean, startedAt: number): RecommendSuccess {
+  const providers = MOCK_MOVIE.providers.map((p) => ({ ...p, is_my_ott: req.my_ott.includes(p.id) }));
+  return {
+    ok: true,
+    recommendation_id: crypto.randomUUID(),
+    emotion: req.emotion,
+    direction: req.direction,
+    message: `[가짜 응답] ${req.emotion} 마음에 ${req.direction} 쪽으로 골라 봤어요.`,
+    movie: { ...MOCK_MOVIE, providers, adult_only: req.text.trim() === "테스트:adult" },
     meta: {
       latency_ms: Date.now() - startedAt,
       cold_start: coldStart,
