@@ -290,8 +290,14 @@ export default function HomeShell() {
   const resend = () => {
     const step = lastStep.current;
     if (!step || !lastSent.current) return;
-    if (step.kind === "emotion") void readEmotion(lastSent.current, { skipCrisisCheck: step.skipCrisisCheck });
-    else void recommend(step.choice, { quiet: false, emotionWaitMs: step.emotionWaitMs });
+    if (step.kind === "emotion") {
+      void readEmotion(lastSent.current, { skipCrisisCheck: step.skipCrisisCheck }); // recommend_request는 readEmotion이 보낸다
+      return;
+    }
+    if (inFlight.current) return;
+    // 추천만 다시 시도할 때도 요청 한 번으로 센다. 시도마다 recommend_request 하나에 recommend_success 또는 recommend_error 하나가 짝이 되게
+    track("recommend_request", { input_type: lastSent.current.chipId ? "chip" : "text" });
+    void recommend(step.choice, { quiet: false, emotionWaitMs: step.emotionWaitMs });
   };
 
   // 위기 안내의 "영화 추천 계속 볼게요": 같은 문장으로 위기 확인만 건너뛰고 감정 읽기부터 다시 한다
@@ -303,7 +309,11 @@ export default function HomeShell() {
   const retry = () => {
     // 버튼을 누른 화면의 회차를 보낸다. 첫 추천 화면에서 누르면 1 (측정 계획서 4-1)
     if (result) track("retry_click", { rec_index: recIndex.current, emotion: result.emotion });
-    if (lastChoice.current) void recommend(lastChoice.current, { quiet: false, emotionWaitMs: 0 });
+    if (!lastChoice.current || !lastSent.current || inFlight.current) return;
+    // 추천을 한 번 더 요청하는 것이므로 recommend_request도 보낸다. 빠지면 recommend_success가 요청보다 많아져
+    // 추천 성공률(recommend_success ÷ recommend_request)이 100%를 넘는다
+    track("recommend_request", { input_type: lastSent.current.chipId ? "chip" : "text" });
+    void recommend(lastChoice.current, { quiet: false, emotionWaitMs: 0 });
   };
 
   // 감정을 못 읽어서 사용자가 직접 골랐을 때. AI 짐작과 감정 단어는 없다
