@@ -116,14 +116,16 @@ export default function HomeShell() {
 
   // ① 감정 읽기. 문장을 보내면 서버가 감정·짐작한 방향·감정 단어를 돌려준다. 위기 확인도 여기서 한다
   const readEmotion = useCallback(
-    async (sent: Sent, opts?: { skipCrisisCheck?: boolean }) => {
+    // afterCrisis: 위기 안내에서 "영화 추천 계속 볼게요"를 눌러 같은 문장을 이어서 보내는 경우
+    async (sent: Sent, opts?: { skipCrisisCheck?: boolean; afterCrisis?: boolean }) => {
       if (inFlight.current) return; // 응답을 기다리는 중의 중복 요청(연타, Enter 두 번)은 무시
       inFlight.current = true;
       const id = ++seq.current;
       lastSent.current = sent;
       lastStep.current = { kind: "emotion", skipCrisisCheck: opts?.skipCrisisCheck };
-      // 사용자가 쓴 문장은 GA로 보내지 않는다. 입력 방식만 보낸다
-      track("recommend_request", { input_type: sent.chipId ? "chip" : "text" });
+      // 사용자가 쓴 문장은 GA로 보내지 않는다. 입력 방식만 보낸다.
+      // 위기 안내 뒤에 이어서 보낼 때는 다시 보내지 않는다: 문장 하나에 요청은 한 번만 센다 (서영 확인, 2026-11-26)
+      if (!opts?.afterCrisis) track("recommend_request", { input_type: sent.chipId ? "chip" : "text" });
       swap(() => {
         setSaid(sent.text);
         setDraft("");
@@ -164,7 +166,8 @@ export default function HomeShell() {
           return;
         }
         const next: Read = { emotion: res.emotion, guess: res.direction_guess, keywords: res.keywords };
-        track("direction_shown", { emotion: next.emotion, has_guess: next.guess !== null });
+        // emotion_read: AI가 감정을 읽었으면 true, 못 읽어서 사용자가 직접 골랐으면 false (서영 확인, 2026-11-26)
+        track("direction_shown", { emotion: next.emotion, has_guess: next.guess !== null, emotion_read: true });
         swap(() => {
           setRead(next);
           setPhase("direction");
@@ -302,7 +305,7 @@ export default function HomeShell() {
 
   // 위기 안내의 "영화 추천 계속 볼게요": 같은 문장으로 위기 확인만 건너뛰고 감정 읽기부터 다시 한다
   const continueAfterCrisis = () => {
-    if (lastSent.current) void readEmotion(lastSent.current, { skipCrisisCheck: true });
+    if (lastSent.current) void readEmotion(lastSent.current, { skipCrisisCheck: true, afterCrisis: true });
   };
 
   // 다시 추천받기: 같은 감정·같은 방향으로 추천만 다시 받는다. 방향은 다시 묻지 않는다 (설계 문서 화면 3)
@@ -318,7 +321,7 @@ export default function HomeShell() {
 
   // 감정을 못 읽어서 사용자가 직접 골랐을 때. AI 짐작과 감정 단어는 없다
   const pickEmotion = (emotion: EmotionId) => {
-    track("direction_shown", { emotion, has_guess: false });
+    track("direction_shown", { emotion, has_guess: false, emotion_read: false });
     swap(() => {
       setRead({ emotion, guess: null, keywords: [] });
       setPhase("direction");
@@ -329,7 +332,14 @@ export default function HomeShell() {
   const chooseDirection = (direction: DirectionId, isSkip: boolean) => {
     if (!read || pending) return;
     // matched_guess: AI가 강조해 둔 칩을 사용자가 직접 골랐는지. "그냥 골라 주세요"는 고른 것으로 치지 않는다
-    track("direction_select", { emotion: read.emotion, direction, is_skip: isSkip, matched_guess: !isSkip && read.guess === direction });
+    // has_guess도 같이 보낸다: 짐작 적중률(matched_guess ÷ AI 짐작이 있었던 선택)을 이 이벤트 하나로 셀 수 있게 (서영 확인, 2026-11-26)
+    track("direction_select", {
+      emotion: read.emotion,
+      direction,
+      is_skip: isSkip,
+      has_guess: read.guess !== null,
+      matched_guess: !isSkip && read.guess === direction,
+    });
     void recommend({ emotion: read.emotion, direction }, { quiet: true, emotionWaitMs: emotionWait.current });
   };
 
