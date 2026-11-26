@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { ArrowRight, Phone, RotateCw } from "lucide-react";
-import { EMOTION_DIRECTIONS, type DirectionId, type OttId, type Provider, type RecommendSuccessV0 } from "@/types/api";
+import { EMOTION_DIRECTIONS, EMOTIONS, type DirectionId, type EmotionId, type OttId, type Provider, type RecommendSuccess } from "@/types/api";
 import { copy } from "@/content/copy";
-import { requestRecommend, warm, type ClientError } from "@/lib/client/api";
+import { requestEmotion, requestRecommend, warm, type ClientError } from "@/lib/client/api";
 import { MY_OTT_KEY, ottValue, setMyOttProperty, track } from "@/lib/client/analytics";
 import { useStored } from "@/lib/client/storage";
 import FaceIcon from "./FaceIcon";
@@ -15,23 +15,49 @@ import Picking from "./Picking";
 import Result, { type Feedback } from "./Result";
 import "./home.css";
 
-// input 입력 → reading 읽는 중(서버 응답을 기다린다) → direction 방향 한 번 묻기 → picking 고르는 과정 연출 → result 결과(1편) / error 오류
-// crisis: 힘든 마음이 느껴지는 글이면 영화보다 상담 안내가 먼저 나온다
-type Phase = "input" | "reading" | "direction" | "picking" | "crisis" | "error" | "result";
+// input 입력 → reading 감정 읽는 중 → direction 방향 한 번 묻기 → (추천을 기다린다) → picking 고르는 과정 연출 → result 결과(1편)
+// emotionPick: 감정을 못 읽었을 때 사용자가 직접 고른다 (그다음 direction으로 이어진다)
+// finding: 다시 추천받기로 추천만 다시 기다릴 때
+// crisis: 힘든 마음이 느껴지는 글이면 영화보다 상담 안내가 먼저 나온다 / error: 오류
+type Phase = "input" | "reading" | "emotionPick" | "direction" | "finding" | "picking" | "crisis" | "error" | "result";
 type Sent = { text: string; chipId?: string };
-// skipDirection: 다시 추천받기는 같은 감정·같은 방향을 쓰고 방향을 다시 묻지 않는다 (설계 문서 화면 3)
-type SendOpts = { skipCrisisCheck?: boolean; skipDirection?: boolean };
+// 서버가 읽은 감정. guess = AI가 문장에서 짐작한 방향(칩을 미리 강조), keywords = 문장 속 감정 단어(밑줄)
+type Read = { emotion: EmotionId; guess: DirectionId | null; keywords: string[] };
+type Choice = { emotion: EmotionId; direction: DirectionId };
+// 오류 화면의 "다시 시도"가 어느 단계를 다시 할지 기억한다
+type Step = { kind: "emotion"; skipCrisisCheck?: boolean } | { kind: "recommend"; choice: Choice; emotionWaitMs: number };
 
 const INPUT_MAX = 300; // 서버도 같은 값으로 거절한다 (invalid_input)
 const LEAVE_MS = 150; // 화면이 바뀔 때 나가는 내용이 흐려지는 시간
-const MIN_READING_MS = 1500; // 응답이 빨라도 읽는 장면은 이만큼 보여 준다 (v1 시안 값. 그 뒤에 고르는 과정 연출이 이어진다)
+const MIN_READING_MS = 1500; // 응답이 빨라도 읽는 장면은 이만큼 보여 준다 (v1 시안 값)
+const MIN_FINDING_MS = 700; // 다시 추천받기에서 문구가 번쩍 지나가지 않게 하는 최소 시간
 const SLOW_AFTER_MS = 10_000; // 이만큼 넘게 기다리면 문구를 바꾼다
 
 // 다시 시도해도 소용없는 오류(오늘은 쉬어요, 입력 문제)에는 "다시 시도" 버튼을 보여 주지 않는다
 const RETRYABLE: ClientError[] = ["timeout", "ai_invalid", "no_provider", "network"];
 
-const chip = `home-press flex min-h-11 shrink-0 cursor-pointer items-center rounded-full border border-white/15 bg-surface/70 px-3.5 text-sm text-ink hover:border-amber/50 hover:text-amber-soft`;
+const chipBase = "home-press flex min-h-11 shrink-0 cursor-pointer items-center rounded-full border px-3.5 text-sm";
+const chipOff = "border-white/15 bg-surface/70 text-ink hover:border-amber/50 hover:text-amber-soft";
+const chipOn = "border-amber bg-amber/10 text-amber-soft"; // 강조된 칩: AI가 짐작한 방향, 방금 고른 방향
+const chip = `${chipBase} ${chipOff}`;
 const delay = (s: number) => ({ "--rise-delay": `${s}s` }) as CSSProperties;
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// 문장에서 읽은 감정 단어에만 밑줄을 긋는다 (v1 시안). 서버가 문장에 실제로 있는 단어만 보내 준다
+function Underlined({ text, words }: { text: string; words: string[] }) {
+  const hit = words
+    .map((w) => ({ w, at: text.indexOf(w) }))
+    .filter((x) => x.at >= 0)
+    .sort((a, b) => a.at - b.at)[0];
+  if (!hit) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, hit.at)}
+      <span className="text-ink underline decoration-amber decoration-2 underline-offset-4">{text.slice(hit.at, hit.at + hit.w.length)}</span>
+      {text.slice(hit.at + hit.w.length)}
+    </>
+  );
+}
 
 // 첫 화면. 가운데 오브 하나가 계속 이어지고, 그 아래 내용만 단계마다 바뀐다 (v1 시안의 흐름).
 export default function HomeShell() {
@@ -40,7 +66,9 @@ export default function HomeShell() {
   const [said, setSaid] = useState(""); // 방금 보낸 문장 (읽는 중 화면에 다시 보여 준다)
   const [slow, setSlow] = useState(false);
   const [error, setError] = useState<ClientError | null>(null);
-  const [result, setResult] = useState<RecommendSuccessV0 | null>(null);
+  const [read, setRead] = useState<Read | null>(null); // 읽은(또는 사용자가 직접 고른) 감정
+  const [pending, setPending] = useState<DirectionId | null>(null); // 방향을 고르고 추천을 기다리는 중이면 그 방향
+  const [result, setResult] = useState<RecommendSuccess | null>(null);
   const [leaving, setLeaving] = useState(false);
   // 내 OTT는 브라우저에 기억한다. null = 아직 고른 적 없음, 빈 배열 = "상관없어요"
   const [myOtt, setMyOtt, ottReady] = useStored<OttId[] | null>(MY_OTT_KEY, null);
@@ -48,12 +76,14 @@ export default function HomeShell() {
   const seq = useRef(0); // 요청 번호. 오래된 응답이 새 화면을 덮어쓰지 못하게 한다
   const inFlight = useRef(false);
   const lastSent = useRef<Sent | null>(null);
-  const lastOpts = useRef<SendOpts | undefined>(undefined); // 다시 보낼 때 같은 조건(위기 확인 건너뛰기)을 그대로 쓴다
+  const lastStep = useRef<Step | null>(null);
+  const lastChoice = useRef<Choice | null>(null); // 다시 추천받기는 같은 감정·같은 방향을 그대로 쓴다
   const clicked = useRef(new Set<string>()); // 보러 가기를 이미 누른 추천 ID. 추천 1건당 첫 클릭만 결정으로 센다 (GA is_first_click)
   const scroller = useRef<HTMLElement>(null);
   const leaveTimer = useRef<number | undefined>(undefined);
   const typed = useRef(false); // input_start는 처음 타이핑할 때 한 번만 보낸다
   const recIndex = useRef(0); // 이번 방문에서 몇 번째로 받은 추천인지 (GA rec_index). 첫 추천이 1
+  const emotionWait = useRef(0); // 감정 읽기에 걸린 시간. 추천 대기 시간과 더해 client_wait_ms로 보낸다
 
   // 서버 미리 깨우기: 사용자가 입력하는 동안 서버가 준비되게 한다
   useEffect(() => {
@@ -72,13 +102,26 @@ export default function HomeShell() {
     }, LEAVE_MS);
   }, []);
 
-  const request = useCallback(
-    async (sent: Sent, opts?: SendOpts) => {
+  const fail = useCallback(
+    (code: ClientError) => {
+      track("recommend_error", { error_type: code });
+      swap(() => {
+        setPending(null);
+        setError(code);
+        setPhase("error");
+      });
+    },
+    [swap],
+  );
+
+  // ① 감정 읽기. 문장을 보내면 서버가 감정·짐작한 방향·감정 단어를 돌려준다. 위기 확인도 여기서 한다
+  const readEmotion = useCallback(
+    async (sent: Sent, opts?: { skipCrisisCheck?: boolean }) => {
       if (inFlight.current) return; // 응답을 기다리는 중의 중복 요청(연타, Enter 두 번)은 무시
       inFlight.current = true;
       const id = ++seq.current;
       lastSent.current = sent;
-      lastOpts.current = opts;
+      lastStep.current = { kind: "emotion", skipCrisisCheck: opts?.skipCrisisCheck };
       // 사용자가 쓴 문장은 GA로 보내지 않는다. 입력 방식만 보낸다
       track("recommend_request", { input_type: sent.chipId ? "chip" : "text" });
       swap(() => {
@@ -86,8 +129,71 @@ export default function HomeShell() {
         setDraft("");
         setSlow(false);
         setError(null);
+        setRead(null);
+        setPending(null);
         setPhase("reading");
       });
+
+      const startedAt = performance.now();
+      const slowTimer = window.setTimeout(() => {
+        if (id === seq.current) setSlow(true);
+      }, SLOW_AFTER_MS);
+
+      try {
+        const res = await requestEmotion({ text: sent.text, chip_id: sent.chipId, skip_crisis_check: opts?.skipCrisisCheck });
+        const waitMs = Math.round(performance.now() - startedAt);
+        if (id !== seq.current) return; // 그사이 처음으로 돌아갔거나 다른 요청으로 넘어갔다
+
+        if (!res.ok) return fail(res.error);
+        if (res.crisis) {
+          // 위기 안내가 떴다는 사실은 GA로 보내지 않는다. 서버가 날짜별 횟수만 센다 (측정 계획서 4-5)
+          swap(() => setPhase("crisis"));
+          return;
+        }
+
+        // 너무 빨리 돌아오면 최소 시간만큼 읽는 장면을 더 보여 준다 (오류·상담 안내는 기다리게 하지 않는다)
+        if (waitMs < MIN_READING_MS) {
+          await wait(MIN_READING_MS - waitMs);
+          if (id !== seq.current) return;
+        }
+        emotionWait.current = waitMs;
+
+        // 감정을 못 읽었으면(시간 초과·AI 오류) 사용자가 직접 고르게 한다. 방향 질문은 감정을 고른 뒤에 뜬다
+        if (res.emotion === null) {
+          swap(() => setPhase("emotionPick"));
+          return;
+        }
+        const next: Read = { emotion: res.emotion, guess: res.direction_guess, keywords: res.keywords };
+        track("direction_shown", { emotion: next.emotion, has_guess: next.guess !== null });
+        swap(() => {
+          setRead(next);
+          setPhase("direction");
+        });
+      } finally {
+        window.clearTimeout(slowTimer);
+        inFlight.current = false;
+      }
+    },
+    [fail, swap],
+  );
+
+  // ② 추천. 감정과 방향을 붙여 보낸다. 응답이 오면 고르는 과정을 보여 주고, 결과 화면은 연출이 끝나면 나온다 (showResult)
+  // quiet: 방향 화면에서 고른 직후면 화면을 그대로 두고 기다린다(고른 칩만 강조). 다시 추천받기·다시 시도면 "찾는 중" 화면으로 간다
+  const recommend = useCallback(
+    async (choice: Choice, opts: { quiet: boolean; emotionWaitMs: number }) => {
+      if (inFlight.current || !lastSent.current) return;
+      inFlight.current = true;
+      const id = ++seq.current;
+      const sent = lastSent.current;
+      lastChoice.current = choice;
+      lastStep.current = { kind: "recommend", choice, emotionWaitMs: opts.emotionWaitMs };
+      setSlow(false);
+      if (opts.quiet) setPending(choice.direction);
+      else
+        swap(() => {
+          setError(null);
+          setPhase("finding");
+        });
 
       const startedAt = performance.now();
       const slowTimer = window.setTimeout(() => {
@@ -99,61 +205,40 @@ export default function HomeShell() {
           text: sent.text,
           chip_id: sent.chipId,
           my_ott: myOtt ?? [], // 고르지 않고 넘어가면 "상관없어요"로 처리
-          skip_crisis_check: opts?.skipCrisisCheck,
+          emotion: choice.emotion,
+          direction: choice.direction,
         });
-        const clientWaitMs = Math.round(performance.now() - startedAt);
-        if (id !== seq.current) return; // 그사이 처음으로 돌아갔거나 다른 요청으로 넘어갔다
+        const waitMs = Math.round(performance.now() - startedAt);
+        if (id !== seq.current) return;
 
-        if (!res.ok) {
-          track("recommend_error", { error_type: res.error });
-          swap(() => {
-            setError(res.error);
-            setPhase("error");
-          });
-          return;
-        }
-        if (res.crisis) {
-          // 위기 안내가 떴다는 사실은 GA로 보내지 않는다. 서버가 하루 합계로만 센다 (측정 계획서 4-4)
-          swap(() => setPhase("crisis"));
-          return;
-        }
+        if (!res.ok) return fail(res.error);
 
-        // 너무 빨리 돌아온 결과는 최소 시간만큼 읽는 장면을 더 보여 준다 (오류·상담 안내는 기다리게 하지 않는다)
-        const remain = MIN_READING_MS - clientWaitMs;
-        if (remain > 0) {
-          await new Promise((r) => setTimeout(r, remain));
+        if (!opts.quiet && waitMs < MIN_FINDING_MS) {
+          await wait(MIN_FINDING_MS - waitMs);
           if (id !== seq.current) return;
         }
         track("recommend_success", {
           recommendation_id: res.recommendation_id,
           emotion: res.emotion,
+          direction: res.direction,
           movie_id: res.movie.id,
           latency_ms: res.meta.latency_ms,
-          client_wait_ms: clientWaitMs,
+          // 사용자가 서버를 기다린 시간: 감정 읽기 + 추천 (방향을 고르느라 쓴 시간은 넣지 않는다)
+          client_wait_ms: opts.emotionWaitMs + waitMs,
           cold_start: res.meta.cold_start,
           on_my_ott: res.meta.on_my_ott,
         });
-        // ⚠️ 임시: 감정 읽기 API(/api/emotion)가 아직 없어서, 추천 응답에 들어 있는 감정으로 방향 질문을 보여 준다.
-        // 추천은 이미 정해진 뒤라, 여기서 고른 방향은 아직 추천에 반영되지 않는다. API가 생기면 "감정 읽기 → 방향 고르기 → 추천" 순서로 바꾼다.
-        if (opts?.skipDirection) {
-          // 고르는 과정을 바로 보여 준다. 결과 화면은 연출이 끝나면 나온다 (showResult)
-          swap(() => {
-            setResult(res);
-            setPhase("picking");
-          });
-          return;
-        }
-        track("direction_shown", { emotion: res.emotion, has_guess: false });
         swap(() => {
+          setPending(null);
           setResult(res);
-          setPhase("direction");
+          setPhase("picking");
         });
       } finally {
         window.clearTimeout(slowTimer);
         inFlight.current = false;
       }
     },
-    [myOtt, swap],
+    [fail, myOtt, swap],
   );
 
   // 고르는 과정 → 결과: 확정된 카드가 결과 화면의 카드 자리로 옮겨 간다(View Transitions).
@@ -185,7 +270,7 @@ export default function HomeShell() {
 
   const send = (text: string, chipId?: string) => {
     const value = text.trim().slice(0, INPUT_MAX);
-    if (value) void request({ text: value, chipId });
+    if (value) void readEmotion({ text: value, chipId });
   };
 
   // 처음 화면으로. 진행 중인 응답이 있더라도 더는 화면을 바꾸지 못하게 한다
@@ -195,31 +280,52 @@ export default function HomeShell() {
       setPhase("input");
       setSaid("");
       setError(null);
+      setRead(null);
+      setPending(null);
       setResult(null);
     });
   };
 
-  // 같은 문장으로 한 번 더 요청한다 (오류 화면의 다시 시도, 결과 화면의 다시 추천받기)
+  // 오류 화면의 "다시 시도": 실패한 단계를 그대로 다시 한다
   const resend = () => {
-    if (lastSent.current) void request(lastSent.current, lastOpts.current);
+    const step = lastStep.current;
+    if (!step || !lastSent.current) return;
+    if (step.kind === "emotion") void readEmotion(lastSent.current, { skipCrisisCheck: step.skipCrisisCheck });
+    else void recommend(step.choice, { quiet: false, emotionWaitMs: step.emotionWaitMs });
   };
 
+  // 위기 안내의 "영화 추천 계속 볼게요": 같은 문장으로 위기 확인만 건너뛰고 감정 읽기부터 다시 한다
+  const continueAfterCrisis = () => {
+    if (lastSent.current) void readEmotion(lastSent.current, { skipCrisisCheck: true });
+  };
+
+  // 다시 추천받기: 같은 감정·같은 방향으로 추천만 다시 받는다. 방향은 다시 묻지 않는다 (설계 문서 화면 3)
   const retry = () => {
     // 버튼을 누른 화면의 회차를 보낸다. 첫 추천 화면에서 누르면 1 (측정 계획서 4-1)
     if (result) track("retry_click", { rec_index: recIndex.current, emotion: result.emotion });
-    if (lastSent.current) void request(lastSent.current, { ...lastOpts.current, skipDirection: true });
+    if (lastChoice.current) void recommend(lastChoice.current, { quiet: false, emotionWaitMs: 0 });
   };
 
-  // 방향 칩을 골랐을 때. isSkip = "그냥 골라 주세요" (감정의 기본 방향을 쓴다)
+  // 감정을 못 읽어서 사용자가 직접 골랐을 때. AI 짐작과 감정 단어는 없다
+  const pickEmotion = (emotion: EmotionId) => {
+    track("direction_shown", { emotion, has_guess: false });
+    swap(() => {
+      setRead({ emotion, guess: null, keywords: [] });
+      setPhase("direction");
+    });
+  };
+
+  // 방향 칩을 골랐을 때. isSkip = "그냥 골라 주세요": AI가 짐작한 방향이 있으면 그것, 없으면 감정의 기본 방향을 쓴다
   const chooseDirection = (direction: DirectionId, isSkip: boolean) => {
-    if (!result) return;
-    track("direction_select", { emotion: result.emotion, direction, is_skip: isSkip, matched_guess: false });
-    swap(() => setPhase("picking"));
+    if (!read || pending) return;
+    // matched_guess: AI가 강조해 둔 칩을 사용자가 직접 골랐는지. "그냥 골라 주세요"는 고른 것으로 치지 않는다
+    track("direction_select", { emotion: read.emotion, direction, is_skip: isSkip, matched_guess: !isSkip && read.guess === direction });
+    void recommend({ emotion: read.emotion, direction }, { quiet: true, emotionWaitMs: emotionWait.current });
   };
 
   // "이 감정이 아니에요": 처음 화면으로 돌아가 다시 적게 한다
   const wrongEmotion = () => {
-    if (result) track("emotion_retry", { emotion: result.emotion });
+    if (read) track("emotion_retry", { emotion: read.emotion });
     reset();
   };
 
@@ -259,7 +365,8 @@ export default function HomeShell() {
   };
 
   const big = phase !== "picking"; // 고르는 과정에서는 오브가 작아져 위로 물러나고, 카드가 무대를 차지한다
-  const orbState: OrbState = phase === "reading" || phase === "picking" ? "thinking" : phase === "direction" ? "speaking" : "idle";
+  const thinking = phase === "reading" || phase === "finding" || phase === "picking" || pending !== null;
+  const orbState: OrbState = thinking ? "thinking" : phase === "direction" || phase === "emotionPick" ? "speaking" : "idle";
   const orbTop = phase === "input" ? 36 : 12;
 
   return (
@@ -371,21 +478,49 @@ export default function HomeShell() {
             </>
           )}
 
-          {(phase === "reading" || phase === "direction") && (
+          {(phase === "reading" || phase === "finding" || phase === "emotionPick" || phase === "direction") && (
             <div className="flex flex-1 flex-col px-4 pb-6">
-              {/* 사용자가 한 말을 다시 보여 준다 */}
-              <p className="mx-auto mt-4 max-w-[320px] text-center text-base leading-relaxed text-ink-muted">“{said}”</p>
+              {/* 사용자가 한 말. 읽은 감정 단어에는 밑줄을 긋는다 */}
+              <p className="mx-auto mt-4 max-w-[320px] text-center text-base leading-relaxed text-ink-muted">
+                “<Underlined text={said} words={phase === "direction" && read ? read.keywords : []} />”
+              </p>
 
-              {phase === "reading" || !result ? (
+              {(phase === "reading" || phase === "finding") && (
                 <p role="status" className="mt-5 text-center font-serif text-lg leading-7">
-                  {slow ? copy.reading.slow : copy.reading.status}
+                  {slow ? copy.reading.slow : phase === "finding" ? copy.reading.finding : copy.reading.status}
                 </p>
-              ) : (
+              )}
+
+              {/* 감정을 못 읽었을 때: 사용자가 직접 고른다. 고르면 그 감정의 방향 칩으로 이어진다 */}
+              {phase === "emotionPick" && (
+                <>
+                  <div className="home-rise mt-5 text-center">
+                    <p id="emo-q" className="font-serif text-xl leading-8">
+                      {copy.emotionPick.title}
+                    </p>
+                    <p className="mt-1 text-sm text-ink-muted">{copy.emotionPick.guide}</p>
+                  </div>
+                  <ul aria-labelledby="emo-q" className="mt-6 flex flex-wrap justify-center gap-2">
+                    {EMOTIONS.map((e, i) => (
+                      <li key={e} className="home-rise" style={delay(0.08 + i * 0.04)}>
+                        <button type="button" onClick={() => pickEmotion(e)} className={chip}>
+                          {copy.emotionPick.labels[e]}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  <button type="button" onClick={reset} className="mx-auto mt-auto min-h-11 cursor-pointer px-3 text-xs text-ink-muted underline underline-offset-4 hover:text-ink lg:mt-6">
+                    {copy.emotionPick.back}
+                  </button>
+                </>
+              )}
+
+              {phase === "direction" && read && (
                 <>
                   {/* 감정 방향 한 번 묻기 (v1 시안). 읽은 감정을 말해 주고, 그 감정에 맞는 방향 칩을 보여 준다 */}
                   <div className="home-rise mt-5 text-center">
                     <p className="font-serif text-xl leading-8">
-                      {copy.direction.lead} <span className="text-amber-soft">{copy.direction.feel[result.emotion]}</span>
+                      {copy.direction.lead} <span className="text-amber-soft">{copy.direction.feel[read.emotion]}</span>
                     </p>
                     <p id="dir-q" className="mt-1 text-sm text-ink-muted">
                       {copy.direction.question}
@@ -393,29 +528,47 @@ export default function HomeShell() {
                   </div>
 
                   <ul aria-labelledby="dir-q" className="mt-6 flex flex-col items-stretch gap-2">
-                    {EMOTION_DIRECTIONS[result.emotion].options.map((dir, i) => (
-                      <li key={dir} className="home-rise" style={delay(0.08 + i * 0.06)}>
-                        {/* 왼쪽 표정은 방향의 종류를 한눈에 알려 준다 */}
-                        <button type="button" onClick={() => chooseDirection(dir, false)} className={`${chip} relative w-full justify-center px-12`}>
-                          <FaceIcon kind={dir} className="absolute left-4 top-1/2 -translate-y-1/2" />
-                          {(copy.direction.labels[result.emotion] as Partial<Record<DirectionId, string>>)[dir]}
+                    {EMOTION_DIRECTIONS[read.emotion].options.map((dir, i) => {
+                      // AI가 문장에서 짐작한 방향은 미리 강조해 둔다. 맞아도 한 번은 묻는다. 고른 뒤에는 고른 칩만 강조한다
+                      const on = pending ? pending === dir : read.guess === dir;
+                      return (
+                        <li key={dir} className="home-rise" style={delay(0.08 + i * 0.06)}>
+                          {/* 왼쪽 표정은 방향의 종류를 한눈에 알려 준다 */}
+                          <button
+                            type="button"
+                            disabled={pending !== null}
+                            onClick={() => chooseDirection(dir, false)}
+                            className={`${chipBase} ${on ? chipOn : chipOff} relative w-full justify-center px-12 disabled:cursor-default ${pending && !on ? "opacity-50" : ""}`}
+                          >
+                            <FaceIcon kind={dir} className="absolute left-4 top-1/2 -translate-y-1/2" />
+                            {(copy.direction.labels[read.emotion] as Partial<Record<DirectionId, string>>)[dir]}
+                          </button>
+                        </li>
+                      );
+                    })}
+                    <li className="home-rise" style={delay(0.08 + EMOTION_DIRECTIONS[read.emotion].options.length * 0.06)}>
+                      {pending ? (
+                        // 방향을 고른 뒤 추천을 기다리는 동안: 화면은 그대로 두고 이 한 줄만 바뀐다
+                        <p role="status" className="flex min-h-11 items-center justify-center text-sm text-ink-muted">
+                          {slow ? copy.reading.slow : copy.reading.finding}
+                        </p>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => chooseDirection(read.guess ?? EMOTION_DIRECTIONS[read.emotion].default, true)}
+                          className="flex min-h-11 w-full cursor-pointer items-center justify-center rounded-full text-sm text-ink-muted transition-colors duration-200 hover:text-ink"
+                        >
+                          {copy.direction.skip}
                         </button>
-                      </li>
-                    ))}
-                    <li className="home-rise" style={delay(0.08 + EMOTION_DIRECTIONS[result.emotion].options.length * 0.06)}>
-                      <button
-                        type="button"
-                        onClick={() => chooseDirection(EMOTION_DIRECTIONS[result.emotion].default, true)}
-                        className="flex min-h-11 w-full cursor-pointer items-center justify-center rounded-full text-sm text-ink-muted transition-colors duration-200 hover:text-ink"
-                      >
-                        {copy.direction.skip}
-                      </button>
+                      )}
                     </li>
                   </ul>
 
-                  <button type="button" onClick={wrongEmotion} className="mx-auto mt-auto min-h-11 cursor-pointer px-3 text-xs text-ink-muted underline underline-offset-4 hover:text-ink lg:mt-6">
-                    {copy.direction.notThis}
-                  </button>
+                  {!pending && (
+                    <button type="button" onClick={wrongEmotion} className="mx-auto mt-auto min-h-11 cursor-pointer px-3 text-xs text-ink-muted underline underline-offset-4 hover:text-ink lg:mt-6">
+                      {copy.direction.notThis}
+                    </button>
+                  )}
                 </>
               )}
             </div>
@@ -444,10 +597,10 @@ export default function HomeShell() {
                 </div>
               </div>
 
-              {/* 같은 입력으로 위기 확인만 건너뛰고 다시 보낸다 */}
+              {/* 같은 문장으로 위기 확인만 건너뛰고 감정 읽기부터 다시 한다 */}
               <button
                 type="button"
-                onClick={() => lastSent.current && void request(lastSent.current, { skipCrisisCheck: true })}
+                onClick={continueAfterCrisis}
                 className={`${chip} mt-auto w-full justify-center lg:mt-10`}
               >
                 {copy.crisis.next}
