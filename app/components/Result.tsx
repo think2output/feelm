@@ -1,10 +1,11 @@
 "use client";
 
 import { useState, type CSSProperties } from "react";
-import { ChevronDown, Star, ThumbsDown, ThumbsUp } from "lucide-react";
+import { Ban, ChevronDown, ChevronRight, MessageCircle, RefreshCw, Star, ThumbsUp } from "lucide-react";
 import type { Provider, RecommendSuccess } from "@/types/api";
 import { copy } from "@/content/copy";
 import FeelCard from "./FeelCard";
+import OpinionDialog from "./OpinionDialog";
 import Orb from "./Orb";
 import WatchRow from "./WatchRow";
 
@@ -18,13 +19,18 @@ type Props = {
   considered?: Considered[];
   /** 고민했던 후보를 펼쳤을 때 (GA candidates_expand) */
   onExpand?: () => void;
+  /** "의견 남기기"를 눌렀을 때 (GA opinion_click) */
+  onOpinion: () => void;
 };
 
 export type Feedback = "like" | "dislike";
 export type Considered = { title: string; reason: string };
 
-const ghost =
-  "home-press inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-line px-4 text-sm text-ink hover:border-amber/50 hover:text-amber-soft";
+// 반응 카드 버튼: 아이콘이 위, 글자가 아래
+const card = "home-press flex min-h-[68px] flex-col items-center justify-center gap-2 rounded-2xl border px-1 py-3 text-center text-[13px] font-medium leading-tight";
+const cardOff = "cursor-pointer border-white/15 text-ink hover:border-amber/50 hover:text-amber-soft";
+const cardOn = "border-amber bg-amber/10 text-amber-soft"; // 방금 고른 반응
+const cardDim = "border-white/10 text-ink-muted opacity-50"; // 고르지 않은 쪽
 
 const MIN_VOTES = 100; // 평가한 사람이 이보다 적으면 평점을 숨긴다 (설계 문서 화면 3)
 const delay = (s: number) => ({ "--rise-delay": `${s}s` }) as CSSProperties;
@@ -46,9 +52,10 @@ function formatVotes(n: number) {
 // 평점·상영시간은 없을 수 있다. 없으면 그 자리만 빠지고 배치는 그대로다.
 // 그 아래: 고민했던 후보(접어 둠) → 좋아요·싫어요.
 // 시안에 있는 본 사람의 한 줄은 서버 약속이 생기면 넣는다 (설계 문서 "공개 뒤").
-export default function Result({ result, onGo, onRetry, onFeedback, considered = [], onExpand }: Props) {
+export default function Result({ result, onGo, onRetry, onFeedback, considered = [], onExpand, onOpinion }: Props) {
   const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [opinionOpen, setOpinionOpen] = useState(false);
   const m = result.movie;
 
   const give = (kind: Feedback) => {
@@ -147,30 +154,43 @@ export default function Result({ result, onGo, onRetry, onFeedback, considered =
           </div>
         )}
 
-        <div className="mt-6 flex flex-col items-center gap-3">
-          <div className="flex min-h-11 items-center gap-2" role="group" aria-label={copy.result.feedback.label}>
-            {feedback ? (
-              <p role="status" className="text-sm text-amber-soft">
-                {copy.result.feedback.thanks}
-              </p>
-            ) : (
-              <>
-                <button type="button" onClick={() => give("like")} className={ghost}>
-                  <ThumbsUp size={16} aria-hidden />
-                  {copy.result.feedback.like}
-                </button>
-                <button type="button" onClick={() => give("dislike")} className={ghost}>
-                  <ThumbsDown size={16} aria-hidden />
-                  {copy.result.feedback.dislike}
-                </button>
-              </>
-            )}
-          </div>
-          <div className="flex flex-wrap justify-center gap-2">
-            <button type="button" onClick={onRetry} className="inline-flex min-h-11 cursor-pointer items-center rounded-full px-4 text-sm text-ink-muted transition-colors duration-200 hover:text-ink">
+        {/* 반응 (시안 2026-11-26): 한 줄 질문 아래에 카드 버튼 셋, 그 아래 서비스 의견 남기기 */}
+        <div className="mt-8 flex flex-col items-center">
+          <p id="react-q" role={feedback ? "status" : undefined} className={`text-sm ${feedback ? "text-amber-soft" : "text-ink-muted"}`}>
+            {feedback ? copy.result.feedback.thanks : copy.result.feedback.label}
+          </p>
+
+          <div role="group" aria-labelledby="react-q" className="mt-3 grid w-full grid-cols-3 gap-2">
+            {/* 추천 만족해요 = 좋아요, 이 영화 제외하기 = 싫어요. 한 번 누르면 고른 쪽만 강조되고 다시 누를 수 없다 */}
+            <button type="button" disabled={feedback !== null} onClick={() => give("like")} className={`${card} ${feedback === "like" ? cardOn : feedback ? cardDim : cardOff}`}>
+              <ThumbsUp size={18} aria-hidden />
+              {copy.result.feedback.like}
+            </button>
+            <button type="button" disabled={feedback !== null} onClick={() => give("dislike")} className={`${card} ${feedback === "dislike" ? cardOn : feedback ? cardDim : cardOff}`}>
+              <Ban size={18} aria-hidden />
+              {copy.result.feedback.dislike}
+            </button>
+            {/* 다른 영화 추천 = 다시 추천받기 (같은 감정·방향으로 다시 요청) */}
+            <button type="button" onClick={onRetry} className={`${card} ${cardOff}`}>
+              <RefreshCw size={18} aria-hidden />
               {copy.result.retry}
             </button>
           </div>
+
+          {/* 서비스 의견 남기기: 사이트 안 팝업을 연다 (시안 2026-11-26). 눌렀다는 사실만 GA로 보내고, 팝업에 쓴 내용은 구글폼으로만 간다 */}
+          <button
+            type="button"
+            onClick={() => {
+              onOpinion();
+              setOpinionOpen(true);
+            }}
+            className="mt-4 inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-4 text-sm text-ink-muted transition-colors duration-200 hover:text-ink"
+          >
+            <MessageCircle size={16} aria-hidden />
+            {copy.result.opinion}
+            <ChevronRight size={16} aria-hidden />
+          </button>
+          <OpinionDialog open={opinionOpen} onClose={() => setOpinionOpen(false)} />
         </div>
 
         {/* TMDB 출처 표시 (필수) */}
