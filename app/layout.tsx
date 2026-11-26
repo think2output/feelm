@@ -4,8 +4,9 @@ import "@fontsource-variable/google-sans-flex"; // 영문·숫자 (한글이 없
 import "@fontsource/noto-serif-kr/400.css"; // 인사말, 영화 제목
 import "@fontsource/noto-serif-kr/600.css";
 import "./globals.css";
+import GoogleAnalytics from "./components/GoogleAnalytics";
 
-// 모든 화면이 공통으로 쓰는 틀. GA 스크립트는 GA 작업 때 여기에 추가한다.
+// 모든 화면이 공통으로 쓰는 틀.
 export const metadata: Metadata = {
   title: "feelm",
   description: "한 줄 쓰면 내 OTT에 있는 영화 딱 1편을 추천해 주는 감정 큐레이션",
@@ -25,7 +26,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <link rel="preconnect" href="https://cdn.jsdelivr.net" crossOrigin="" />
         <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
       </head>
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        {children}
+        <GoogleAnalytics />
+      </body>
     </html>
   );
 }
