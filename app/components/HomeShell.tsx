@@ -2,19 +2,21 @@
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { ArrowRight, Phone, RotateCw } from "lucide-react";
-import type { OttId, RecommendSuccessV0 } from "@/types/api";
+import type { OttId, Provider, RecommendSuccessV0 } from "@/types/api";
 import { copy } from "@/content/copy";
 import { requestRecommend, warm, type ClientError } from "@/lib/client/api";
 import { track } from "@/lib/client/analytics";
 import { useStored } from "@/lib/client/storage";
 import Orb, { type OrbState } from "./Orb";
 import OttPicker from "./OttPicker";
+import Result, { type Feedback } from "./Result";
 import "./home.css";
 
 // input 입력 → reading 읽고 고르는 중 → result 결과(1편) / error 오류
 // crisis: 힘든 마음이 느껴지는 글이면 영화보다 상담 안내가 먼저 나온다
 type Phase = "input" | "reading" | "crisis" | "error" | "result";
 type Sent = { text: string; chipId?: string };
+type SendOpts = { skipCrisisCheck?: boolean };
 
 const INPUT_MAX = 300; // 서버도 같은 값으로 거절한다 (invalid_input)
 const LEAVE_MS = 150; // 화면이 바뀔 때 나가는 내용이 흐려지는 시간
@@ -42,6 +44,9 @@ export default function HomeShell() {
   const seq = useRef(0); // 요청 번호. 오래된 응답이 새 화면을 덮어쓰지 못하게 한다
   const inFlight = useRef(false);
   const lastSent = useRef<Sent | null>(null);
+  const lastOpts = useRef<SendOpts | undefined>(undefined); // 다시 보낼 때 같은 조건(위기 확인 건너뛰기)을 그대로 쓴다
+  const clicked = useRef(new Set<string>()); // 보러 가기를 이미 누른 추천 ID. 추천 1건당 첫 클릭만 결정으로 센다 (GA is_first_click)
+  const scroller = useRef<HTMLElement>(null);
   const leaveTimer = useRef<number | undefined>(undefined);
   const typed = useRef(false); // input_start는 처음 타이핑할 때 한 번만 보낸다
   const recIndex = useRef(0); // 이번 방문에서 몇 번째로 받은 추천인지 (GA rec_index). 첫 추천이 1
@@ -58,16 +63,18 @@ export default function HomeShell() {
     window.clearTimeout(leaveTimer.current);
     leaveTimer.current = window.setTimeout(() => {
       next();
+      scroller.current?.scrollTo(0, 0); // 긴 결과 화면을 내려 본 뒤에도 새 내용은 맨 위부터 보이게
       setLeaving(false);
     }, LEAVE_MS);
   }, []);
 
   const request = useCallback(
-    async (sent: Sent, opts?: { skipCrisisCheck?: boolean }) => {
+    async (sent: Sent, opts?: SendOpts) => {
       if (inFlight.current) return; // 응답을 기다리는 중의 중복 요청(연타, Enter 두 번)은 무시
       inFlight.current = true;
       const id = ++seq.current;
       lastSent.current = sent;
+      lastOpts.current = opts;
       // 사용자가 쓴 문장은 GA로 보내지 않는다. 입력 방식만 보낸다
       track("recommend_request", { input_type: sent.chipId ? "chip" : "text" });
       swap(() => {
@@ -159,23 +166,58 @@ export default function HomeShell() {
     });
   };
 
+  // 같은 문장으로 한 번 더 요청한다 (오류 화면의 다시 시도, 결과 화면의 다시 추천받기)
+  const resend = () => {
+    if (lastSent.current) void request(lastSent.current, lastOpts.current);
+  };
+
+  const retry = () => {
+    // 버튼을 누른 화면의 회차를 보낸다. 첫 추천 화면에서 누르면 1 (측정 계획서 4-1)
+    if (result) track("retry_click", { rec_index: recIndex.current, emotion: result.emotion });
+    resend();
+  };
+
+  // 보러 가기 = 이 영화를 보기로 결정했다는 신호 (핵심 지표). 이동은 링크가 새 창으로 바로 하고, 여기서는 기록만 한다
+  const goWatch = (provider: Provider) => {
+    if (!result) return;
+    const id = result.recommendation_id;
+    track("ott_click", {
+      recommendation_id: id,
+      movie_id: result.movie.id,
+      is_first_click: !clicked.current.has(id),
+      provider: provider.id,
+      is_my_ott: provider.is_my_ott,
+      seconds_since_landing: Math.round(performance.now() / 1000), // 첫 화면이 열린 뒤 지난 시간
+      link_type: provider.link_type,
+      rec_index: recIndex.current,
+    });
+    clicked.current.add(id);
+  };
+
+  // 좋아요·싫어요. 지금은 GA로만 보낸다. 서버 저장(/api/feedback)과 "싫어요한 영화 다시 안 뜨게 하기"는 서버 약속이 생기면 붙인다
+  const giveFeedback = (kind: Feedback) => {
+    if (!result) return;
+    track(kind === "like" ? "feedback_like" : "feedback_dislike", { emotion: result.emotion, movie_id: result.movie.id });
+  };
+
   const changeOtt = (next: OttId[]) => {
     track("ott_select", { providers: next.join(",") || "any", is_first: myOtt === null });
     setMyOtt(next);
   };
 
-  const big = phase !== "result"; // 결과에서는 오브가 작아져 위로 물러난다
-  const orbState: OrbState = phase === "reading" ? "thinking" : phase === "result" ? "speaking" : "idle";
+  const orbState: OrbState = phase === "reading" ? "thinking" : "idle";
   const orbTop = phase === "input" ? 36 : 12;
 
   return (
     <div className="relative flex h-dvh w-full flex-col overflow-clip bg-bg">
       {/* 오브 뒤의 빛 번짐. 스크롤 영역(main) 안에 두면 헤더 경계에서 잘리므로 바깥에 두고, 오브 중심을 따라 같은 시간·곡선으로 움직인다 */}
+      {phase !== "result" && (
       <span
         aria-hidden
         className={`home-glow pointer-events-none absolute left-1/2 size-[440px] rounded-full transition-[top,transform] duration-700 ease-out-expo motion-reduce:transition-none`}
-        style={{ top: 68 + (big ? orbTop + 66 : 24), transform: `translate(-50%, -50%) scale(${big ? 1 : 0.5})` }}
+        style={{ top: 68 + orbTop + 66, transform: "translate(-50%, -50%)" }}
       />
+      )}
 
       {/* 헤더는 바탕 없이 화면 위에 떠 있다. 자리를 따로 차지하지 않아서 내용이 헤더 경계에서 끊겨 보이지 않는다 */}
       <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex h-[68px] items-center px-4 lg:px-6">
@@ -187,23 +229,25 @@ export default function HomeShell() {
       </header>
 
       {/* 헤더 높이만큼 위 여백을 두고 화면 맨 위부터 차지한다. 스크롤해 올라간 내용은 로고 아래에서 선으로 잘리지 않고 서서히 사라진다 */}
-      <main className="no-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-clip pt-[68px] [mask-image:linear-gradient(to_bottom,transparent_0,transparent_16px,black_68px)]">
-        {/* 오브: 한 개를 계속 쓰고 크기·자리만 바꿔서, 화면이 바뀌어도 끊기지 않고 이어진다 */}
+      <main ref={scroller} className="no-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-clip pt-[68px] [mask-image:linear-gradient(to_bottom,transparent_0,transparent_16px,black_68px)]">
+        {/* 오브: 한 개를 계속 써서, 화면이 바뀌어도 끊기지 않고 이어진다. 결과에서는 말 걸기 옆의 작은 오브가 대신한다 (v1 시안) */}
+        {phase !== "result" && (
         <div
           className="relative mx-auto w-40 shrink-0 transition-[height,margin] duration-700 ease-out-expo motion-reduce:transition-none"
-          style={{ height: big ? 132 : 48, marginTop: big ? orbTop : 0 }}
+          style={{ height: 132, marginTop: orbTop }}
         >
           <div
             className="absolute left-1/2 top-1/2 transition-transform duration-700 ease-out-expo motion-reduce:transition-none"
-            style={{ transform: `translate(-50%, -50%) scale(${big ? 1 : 0.34})` }}
+            style={{ transform: "translate(-50%, -50%)" }}
           >
             <Orb size={112} state={orbState} />
           </div>
         </div>
+        )}
 
         {/* 단계마다 바뀌는 내용. 화면이 바뀔 때 먼저 흐려졌다가 새 내용으로 돌아온다 */}
         <div
-          className="mx-auto flex w-full max-w-[560px] shrink-0 grow flex-col transition-opacity ease-out motion-reduce:transition-none"
+          className={`mx-auto flex w-full max-w-[560px] shrink-0 grow flex-col transition-opacity ease-out motion-reduce:transition-none ${phase === "result" ? "lg:max-w-[880px]" : ""}`}
           style={{ opacity: leaving ? 0 : 1, transitionDuration: `${LEAVE_MS}ms` }}
         >
           {phase === "input" && (
@@ -324,7 +368,7 @@ export default function HomeShell() {
                 {RETRYABLE.includes(error) && (
                   <button
                     type="button"
-                    onClick={() => lastSent.current && void request(lastSent.current)}
+                    onClick={resend}
                     className={`home-press flex min-h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-amber text-base font-semibold text-black hover:bg-amber-soft`}
                   >
                     <RotateCw size={18} aria-hidden />
@@ -338,24 +382,7 @@ export default function HomeShell() {
             </div>
           )}
 
-          {/* 결과: 지금은 말 걸기와 제목만 보여 준다. 포스터·줄거리·평점·보러 가기와 고르는 과정 연출은 결과 화면 작업에서 채운다 */}
-          {phase === "result" && result && (
-            <div className="flex flex-1 flex-col items-center px-6 pb-6 text-center">
-              <p className={`home-rise mt-4 text-xs font-medium text-amber-soft`}>{copy.result.picked}</p>
-              <p className={`home-rise mx-auto mt-3 max-w-[320px] text-base leading-relaxed text-ink`} style={delay(0.08)}>
-                {result.message}
-              </p>
-              <h1 className={`home-rise mt-6 font-serif text-3xl font-semibold`} style={delay(0.16)}>
-                {result.movie.title}
-              </h1>
-              <p className={`home-rise mt-1 text-sm text-ink-muted`} style={delay(0.2)}>
-                {result.movie.year}
-              </p>
-              <button type="button" onClick={reset} className={`${chip} mt-auto w-full justify-center lg:mt-10`}>
-                {copy.result.again}
-              </button>
-            </div>
-          )}
+          {phase === "result" && result && <Result key={result.recommendation_id} result={result} onGo={goWatch} onRetry={retry} onFeedback={giveFeedback} />}
         </div>
       </main>
     </div>

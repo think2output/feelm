@@ -38,8 +38,39 @@
   );
 }
 
+/* 고른 카드 둘레의 은은한 빛 (v1 시안) */
+.home-chosen {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--color-amber-soft) 55%, transparent),
+    0 0 28px 2px color-mix(in srgb, var(--color-amber) 30%, transparent);
+}
+
+/* 볼 수 있는 곳: 결과가 뜬 뒤 버튼 줄이 한 번 왼쪽으로 밀렸다 돌아와, 옆으로 밀 수 있다는 걸 알린다.
+   스크롤 위치를 건드리면 스냅이 되돌려 버려서, 버튼 자체를 transform으로 움직인다 */
+@keyframes home-nudge {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  45% {
+    transform: translateX(-28px);
+  }
+}
+
+.home-nudge {
+  animation: home-nudge 0.9s ease-in-out 1.2s 1 both;
+}
+
+/* 넓은 화면에서는 볼 수 있는 곳이 한꺼번에 다 보여서 밀림 단서가 필요 없다 */
+@media (min-width: 1024px) {
+  .home-nudge {
+    animation: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .home-rise {
+  .home-rise,
+  .home-nudge {
     animation: none;
   }
 
