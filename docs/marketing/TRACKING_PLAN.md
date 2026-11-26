@@ -1,6 +1,6 @@
 # Feelm GA 측정 계획서
 
-- 버전: v0.2 (2026-11-26)
+- 버전: v0.3 (2026-11-26)
 - 작성: 서영
 - 기준 문서: `docs/designs/feelm-v1.md` (PRD v1.10.1)
 - 상태: 확정. 일부 값은 배포 후 실제 수집 값으로 확인 필요
@@ -78,6 +78,11 @@
 ## 3. 이벤트 표 (퍼널 순서)
 
 - 우선순위 필수: 핵심 지표(결정률, 추천 요청률, 다시 추천률) 계산에 필요한 이벤트. 일반: 보조 지표에 쓰는 이벤트
+- 배포 범위 (PRD v1.10)
+  - 첫 배포(2026-11-26): 핵심 이벤트, 감정 방향 이벤트(`direction_shown`, `direction_select`), 의견 남기기 버튼 클릭(`opinion_click`)
+  - 공개 뒤(2026-11-27~30): 좋아요·싫어요, 다시 추천받기, 다른 후보 펼침, 후기, 상영시간 조건 관련 이벤트·값. 해당 기능이 들어갈 때 함께 추가
+- 참·거짓 값(`on_my_ott`, `is_first_click` 등)은 `"true"` / `"false"` 문자열로 통일
+- `crisis_shown`(위기 안내 노출)은 GA 미전송 (4-5 참고)
 
 | 단계 | 이벤트 | 언제 | 같이 보낼 값 | 우선순위 |
 | --- | --- | --- | --- | --- |
@@ -86,9 +91,9 @@
 | 1. 진입 | `ott_select` | 내 OTT 선택·변경 | `providers`, `is_first` | 일반 |
 | 2. 입력 | `input_start` | 입력창에 처음 타이핑 | 없음 | 일반 |
 | 2. 입력 | `chip_click` | 예시 칩 클릭 | `chip_id` | 일반 |
-| 3. 요청 | `recommend_request` | 보내기 | `input_type` | 필수 |
-| 3. 요청 | `direction_shown` | 방향 질문 노출 | `emotion`, `has_guess` | 일반 |
-| 3. 요청 | `direction_select` | 방향 칩 또는 "그냥 골라 주세요" | `emotion`, `direction`, `is_skip`, `matched_guess` | 일반 |
+| 3. 요청 | `recommend_request` | 보내기. 위기 안내 후 "계속 볼게요"로 이어진 요청은 다시 보내지 않음 | `input_type` | 필수 |
+| 3. 요청 | `direction_shown` | 방향 질문 노출 | `emotion`, `has_guess`, **`emotion_read`** | 일반 |
+| 3. 요청 | `direction_select` | 방향 칩 또는 "그냥 골라 주세요" | `emotion`, `direction`, `is_skip`, `matched_guess`, **`has_guess`** | 일반 |
 | 3. 요청 | `emotion_retry` | "이 감정이 아니야" | `emotion` | 일반 |
 | 4. 추천 | `recommend_success` | 추천 응답 도착 | `emotion`, `direction`, `movie_id`, `latency_ms`, `client_wait_ms`, `cold_start`, `on_my_ott`, `runtime_filter`, `runtime_relaxed`, `excluded_count`, **`recommendation_id`** | 필수 |
 | 4. 추천 | `recommend_error` | 추천 실패 | `error_type` | 일반 |
@@ -97,14 +102,10 @@
 | 6. 결정 | `ott_click` | OTT 연결 CTA·로고 클릭 | `recommendation_id`, `movie_id`, `is_first_click`, `provider`, `is_my_ott`, `seconds_since_landing`, `link_type`, **`rec_index`** | 필수 |
 | 7. 반응 | `feedback_like` / `feedback_dislike` | 좋아요·싫어요 | `emotion`, `movie_id` | 일반 |
 | 7. 반응 | `retry_click` | 다시 추천받기 | **`rec_index`**, **`emotion`** | 필수 |
-| 7. 반응 | **`opinion_click`** | 의견 남기기 버튼 클릭 | 없음 | 일반 |
+| 7. 반응 | **`opinion_click`** | 의견 남기기 버튼 클릭 (구글폼 팝업 열림) | 없음 | 일반 |
 | 8. 후기 | `watched_click` | 다 봤어요 | 없음 | 일반 |
 | 8. 후기 | `review_prompt_shown` | 재방문 시 후기 질문 노출 | 없음 | 일반 |
 | 8. 후기 | `review_submit` | 후기 제출 | `after_mood` | 일반 |
-
-- `crisis_shown`(위기 안내 노출)은 GA 미전송 (4-5 참고)
-- 첫 배포(2026-11-26)에는 핵심 이벤트와 감정 방향 이벤트(`direction_shown`, `direction_select`), 의견 남기기 버튼 클릭이 들어감. 좋아요·싫어요, 다시 추천받기, 다른 후보 펼침, 후기, 상영시간 조건 관련 이벤트·값은 공개 뒤(2026-11-27~30) 기능과 함께 추가 (PRD v1.10)
-- 참·거짓 값(`on_my_ott`, `is_first_click` 등)은 `"true"` / `"false"` 문자열로 통일
 
 ---
 
@@ -132,6 +133,8 @@
 | `result_view` | `recommendation_id`, `on_my_ott` | 실제로 본 추천 식별, 내 OTT 적중 여부별 결정률 |
 | `candidates_expand` | `emotion` | 감정별 후보 탐색률 |
 | `retry_click` | `emotion` | 감정별 다시 추천률 |
+| `direction_shown` | `emotion_read` | AI 감정 읽기 실패 빈도 |
+| `direction_select` | `has_guess` | 짐작 적중률 분모 (짐작 없음과 짐작과 다르게 고름 구분) |
 
 
 ### 4-3. [추가] 응답에 담을 값 · 백엔드
@@ -156,11 +159,12 @@
 - 변경: PRD는 GA 전송, 변경 후 GA 미전송. 서버에서 하루 합계만 집계 (사용자 정보 없이 횟수만)
 - 이유: GA 기록은 같은 사용자의 다른 행동과 연결되어 민감 정보 추정 가능
 - 결정: PO
+- 요청 집계: 위기 안내 후 "계속 볼게요"를 누르면 같은 문장으로 다시 요청하지만 `recommend_request`는 다시 보내지 않음. 이유: 요청 2회·성공 1회로 잡혀 추천 성공률이 낮게 집계됨
 
 ### 4-6. [추가] 의견 남기기 (`opinion_click`) · 프론트엔드
 
-- 화면: 결과 화면 "의견 남기기" 버튼 → 구글폼 새 창 → 응답은 구글 시트에 저장 (PRD v1.10.1)
-- 기록: "의견 남기기" 버튼을 누르면 `opinion_click` 전송. 같이 보내는 값 없음
+- 화면: 결과 화면 "의견 남기기" 버튼 → 구글폼 팝업 → 응답은 구글 시트에 저장 (PRD v1.10.1은 새 창, 구현은 팝업으로 확인)
+- 기록: "의견 남기기" 버튼을 누르면 `opinion_click` 전송. 같이 보내는 값 없음. 기록 = 팝업을 연 횟수, 실제 제출 수는 응답 시트의 응답 수
 - 이유: 구글폼은 사이트 밖이라, 그 안에서 고른 만족도나 제출 여부를 GA가 볼 수 없음. 만족도와 의견은 구글폼 응답 시트에서 확인
 - 이름: PRD에서 "피드백"은 좋아요·싫어요(`feedback_like` / `feedback_dislike`)라 겹치지 않게 별도 이름 사용
 - 참고: `opinion_click` 수와 시트 응답 수는 일치하지 않음 (폼을 열고 안 쓰는 경우, 광고 차단기, 팀원 테스트 응답 등). 두 숫자의 차이로 대략적인 제출률만 확인
@@ -169,7 +173,7 @@
 
 ## 5. 개발 확인 결과
 
-### 프론트엔드 (2026-11-25 회신 기준)
+### 프론트엔드 (2026-11-25~26 회신 기준)
 
 | 항목 | 결과 |
 | --- | --- |
@@ -179,6 +183,9 @@
 | 다른 후보 영역의 OTT 버튼 | 없음 (설계 문서 확정) |
 | 첫 화면에서 UTM 유지 | 지우는 처리 없음. 배포 후 실제 링크로 최종 확인 |
 | 감정·방향 값 | 정해진 목록 안에서만 선택. 서버에서 목록 밖 값 검사 |
+| `providers`·`my_ott` 값 형식 | 같은 함수로 생성. OTT 이름 정렬, 6개 모두 고르면 `all` |
+| 의견 남기기 | 구글폼 팝업으로 구현 |
+| 위기 안내 후 재요청 | `recommend_request` 재전송 안 함 |
 
 ### 백엔드 (2026-11-26 회신 기준)
 
@@ -217,7 +224,8 @@
 | 추천 품질 | 다시 추천률 | 다시 추천받기를 누른 방문 수 | 결과를 본 방문 수 |
 | 추천 품질 | 후보 탐색률 (PRD: 후보 펼침률) | 다른 후보를 펼친 방문 수 | 결과를 본 방문 수 |
 | 추천 품질 | 좋아요 비율 (PRD: 만족도) | 좋아요 수 | 좋아요 + 싫어요 수 |
-| 추천 품질 | 짐작 적중률 | `matched_guess=true`인 `direction_select` 수 | AI 짐작이 있었던 `direction_select` 수 (PRD 정의). **`has_guess`가 `direction_shown`에만 있어 집계 방법 확인 필요** |
+| 추천 품질 | 짐작 적중률 | `matched_guess=true`인 `direction_select` 수 | AI 짐작이 있었던 `direction_select` 수 (`has_guess=true`, PRD 정의) |
+| 추천 품질 | 감정 인식 실패율 | `emotion_read=false`인 `direction_shown` 수 | `direction_shown` 수 |
 | 안정성 | 추천 성공률 | `recommend_success` 수 | `recommend_request` 수 |
 | 안정성 | 추천 대기 시간 | `client_wait_ms` 중앙값·상위 10% | — |
 | 후기·재방문 | 후기 응답률 | `review_submit` 수 | `recommend_success` 수 |
@@ -257,13 +265,14 @@
 | `chip_id` | 이벤트 | 사용자가 입력 화면에서 누른 예시 칩 |
 | `input_type` | 이벤트 | 사용자가 입력 화면에서 지금 기분을 입력한 방식 (직접 입력 또는 예시 칩) |
 | `provider` | 이벤트 | 사용자가 결과 화면에서 보러 가기를 누른 OTT |
-| `providers` | 이벤트 | 사용자가 입력 화면에서 이용 중이라고 고른 OTT 목록 |
+| `providers` | 이벤트 | 사용자가 입력 화면에서 이용 중이라고 고른 OTT 목록. OTT 이름을 정렬해 나열, 6개 모두 고르면 `all`. **"상관없어요" 선택 시 값 확인 필요** |
 | `is_first` | 이벤트 | 사용자가 입력 화면에서 이용 OTT를 처음 고른 것인지, 바꾼 것인지 |
 | `on_my_ott` | 이벤트 | 추천 영화가 사용자의 이용 OTT에 있는지 (대여·구매 제외) |
 | `is_my_ott` | 이벤트 | 보러 가기를 누른 OTT가 사용자의 이용 OTT인지 |
 | `is_first_click` | 이벤트 | 사용자가 해당 추천에서 보러 가기를 처음 눌렀는지 (추천마다 따로 계산) |
 | `link_type` | 이벤트 | 보러 가기를 눌렀을 때 넘어간 화면 종류 (OTT 재생 화면, OTT 검색 결과, OTT 상세 페이지, TMDB 페이지) |
 | `has_guess` | 이벤트 | AI가 사용자 입력만 보고 감정 방향을 미리 짐작해 해당 방향 칩을 강조했는지 |
+| `emotion_read` | 이벤트 | AI가 사용자 입력에서 감정을 읽었는지 (못 읽어 사용자가 직접 고르면 "false"). **반영 시점 확인 필요** |
 | `matched_guess` | 이벤트 | AI가 미리 강조한 감정 방향 칩을 사용자가 그대로 골랐는지 |
 | `is_skip` | 이벤트 | 사용자가 감정 방향 질문에서 "그냥 골라 주세요"를 눌렀는지 |
 | `cold_start` | 이벤트 | 서버가 잠에서 깨느라 느려진 추천 요청인지 (대기 시간 분석 시 제외 기준) |
@@ -272,7 +281,7 @@
 | `error_type` | 이벤트 | 추천 요청이 실패한 원인 |
 | `after_mood` | 이벤트 | 사용자가 후기 질문에서 고른 시청 후 기분 |
 | `movie_id` | 이벤트 | 사용자가 추천받거나 보러 가기·좋아요·싫어요를 누른 영화의 고유 번호 (TMDB 기준). 값 종류가 많아지면 등록 해제 검토 |
-| `my_ott` | 사용자 | 사용자가 입력 화면에서 이용 중이라고 고른 OTT (PRD 사용자 속성). **구현 여부 확인 필요** |
+| `my_ott` | 사용자 | 사용자가 입력 화면에서 이용 중이라고 고른 OTT (PRD 사용자 속성). 구현 확인. 값 형식은 `providers`와 동일 |
 | `latency_ms` | 측정항목 (밀리초) | 서버가 추천 요청을 처리하는 데 걸린 시간 |
 | `client_wait_ms` | 측정항목 (밀리초) | 사용자가 추천을 요청한 뒤 결과를 받기까지 기다린 시간 |
 | `seconds_since_landing` | 측정항목 (초) | 사이트에 들어온 시점부터 보러 가기를 누르기까지 걸린 시간 |
@@ -302,3 +311,4 @@
 | --- | --- | --- |
 | v0.1 | 2026-11-25 | 첫 작성. PO 결정(결정률 3종, `rec_index` 추가, `crisis_shown` 서버 집계, 버전 PRD 기준)과 개발 확인 결과 반영. 의견 보내기 기능은 확정 전 |
 | v0.2 | 2026-11-26 | 맞춤 등록 표를 3번 이벤트 표의 값 전체로 확대(10개 → 22개)하고 설명을 GA에 실제 등록한 문구로 교체(`excluded_count` 측정 단위는 일반), 사용자 속성 `my_ott` 추가, 지표 계산식에 PRD의 나머지 지표 추가(추천 성공률, 내 OTT 적중률, 짐작 적중률 등 9개), 백엔드 확인 결과 반영(v0 미전송 값, `cold_start` 해석, `link_type` OTT별 방식 등), 기존 이벤트에 추가한 값(4-2) 항목 신설, 의견 남기기 버튼 클릭 이벤트(`opinion_click`) 추가, PRD v1.10.1 반영(버전 `v1` 하나로 통일, 첫 배포 범위, 의견 남기기는 구글폼 새 창 → 구글 시트) |
+| v0.3 | 2026-11-26 | 프론트엔드 회신 반영: `emotion_read` 추가(`direction_shown`), `has_guess`를 `direction_select`에도 전송(짐작 적중률 집계 가능), 위기 안내 후 재요청은 `recommend_request` 미전송, 의견 남기기는 구글폼 팝업, `providers`·`my_ott` 값 형식(정렬, 6개면 `all`). 감정 인식 실패율 지표 추가, 맞춤 등록 23개 |
