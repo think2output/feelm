@@ -185,6 +185,7 @@ export const GA_EVENTS = [
   'feedback_like',
   'feedback_dislike',
   'retry_click',
+  'opinion_click',     // "의견 남기기" 버튼 클릭. 같이 보내는 값 없음 (측정 계획서 v0.2 4-6)
   'watched_click',
   'review_prompt_shown',
   'review_submit',
