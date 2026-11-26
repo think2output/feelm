@@ -123,6 +123,6 @@ export const GA_EVENTS = [
   'watched_click',
   'review_prompt_shown',
   'review_submit',
-  'crisis_shown',
+  // crisis_shown은 일부러 뺌: 위기 안내는 GA로 보내지 않고 서버가 날짜별 횟수만 센다 (설계 문서 1.10.2)
 ] as const;
 export type GaEvent = (typeof GA_EVENTS)[number];
