@@ -53,6 +53,32 @@ export const copy = {
   result: {
     picked: "하나 골랐어요",
     again: "처음으로",
+    // 결과 화면 (임시 문구. v1 시안에서 가져옴)
+    poster: "포스터", // 포스터 이미지 설명: "기생충 포스터"
+    ratingSource: "TMDB", // 평점 줄: "★ 8.5 TMDB 1.8만 명"
+    tenThousand: "만",
+    votesUnit: "명",
+    runtimeUnit: "분",
+    reason: "고른 이유",
+    overview: "줄거리",
+    yearSuffix: "년 개봉",
+    retry: "다시 추천받기",
+    considered: "다른 후보도 고민했어요",
+    feedback: {
+      label: "이 추천 어땠어요?",
+      like: "좋아요",
+      dislike: "싫어요",
+      thanks: "알려 주셔서 고마워요",
+    },
+    watch: {
+      label: "지금 볼 수 있는 곳",
+      count: "곳",
+      go: "에서 보러 가기", // 앞에 OTT 이름이 붙는다: "넷플릭스에서 보러 가기"
+      newTab: "새 창",
+      source: "JustWatch 제공",
+    },
+    tmdb: "영화 정보와 포스터는 TMDB에서 가져와요.",
+    tmdbNotice: "This product uses the TMDB API but is not endorsed or certified by TMDB.",
   },
   error: {
     retry: "다시 시도",

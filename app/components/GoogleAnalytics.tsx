@@ -2,7 +2,7 @@ import Script from "next/script";
 import { APP_VERSION, GA_ID, TEAM_KEY } from "@/lib/client/analytics";
 
 // GA4 설치 (측정 계획서 1번). 측정 ID는 브라우저에 그대로 보이는 공개 값이다.
-// 내 컴퓨터에서 개발할 때(npm run dev)는 붙이지 않는다. 테스트 클릭이 실제 데이터에 섞이지 않게 하려는 것.
+// 실제 서비스 주소에서만 붙인다. 내 컴퓨터와 PR 미리보기 주소의 테스트 클릭이 실제 데이터에 섞이지 않게 하려는 것.
 //
 // 맨 처음 설정(config)에 공통 값을 넣어 두면, GA가 알아서 보내는 page_view에도 같이 붙는다.
 // - app_version: 서비스 버전 (계획서 2-1)
@@ -24,7 +24,9 @@ window.gtag = function () { window.dataLayer.push(arguments); };
 `;
 
 export default function GoogleAnalytics() {
-  if (process.env.NODE_ENV !== "production") return null;
+  // VERCEL_ENV는 Vercel이 배포마다 넣어 주는 값이다: production(실제 서비스 주소) / preview(PR 미리보기 주소).
+  // 내 컴퓨터에는 이 값이 없으므로, 개발 서버와 미리보기 주소에서는 GA가 붙지 않는다
+  if (process.env.VERCEL_ENV !== "production") return null;
   return (
     <>
       <Script id="ga-init" strategy="afterInteractive">
