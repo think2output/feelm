@@ -4,27 +4,40 @@ import { APP_VERSION, GA_ID, MY_OTT_KEY, TEAM_KEY } from "@/lib/client/analytics
 // GA4 설치 (측정 계획서 1번). 측정 ID는 브라우저에 그대로 보이는 공개 값이다.
 // 실제 서비스 주소에서만 붙인다. 내 컴퓨터와 PR 미리보기 주소의 테스트 클릭이 실제 데이터에 섞이지 않게 하려는 것.
 //
-// 맨 처음 설정(config)에 공통 값을 넣어 두면, GA가 알아서 보내는 page_view에도 같이 붙는다.
+// 첫 화면 조회(page_view)는 GA가 알아서 보내게 두지 않고 직접 보낸다.
+// 이유: 이 GA 속성에서는 config에 넣은 값(app_version, traffic_type, send_page_view)이 적용되지 않아서,
+//       알아서 나가는 page_view에는 버전도 팀원 표시도 붙지 않는다 (2026-11-26, 실제 전송 내용으로 확인).
+// 방법: ① 잠깐 전송을 막아 두고(ga-disable) ② 팀원이면 set으로 traffic_type을 정하고 ③ 설정이 끝난 뒤 막은 것을 풀고
+//       ④ page_view를 직접 보낸다. set으로 정한 traffic_type은 스크롤 같은 자동 이벤트에도 붙는다.
 // - app_version: 서비스 버전 (계획서 2-1)
 // - traffic_type=internal: 팀원 접속 표시. ?team=1로 한 번 들어오면 브라우저에 기억한다 (계획서 2-3). ?team=0이면 지운다
-// - 사용자 속성 my_ott: 전에 고른 OTT가 브라우저에 남아 있으면 처음부터 붙인다 (계획서 7번). 고르는 순간에는 화면 코드가 다시 정한다
+// - 사용자 속성 my_ott: 전에 고른 OTT가 브라우저에 남아 있으면 page_view부터 붙인다 (계획서 7번). 고르는 순간에는 화면 코드가 다시 정한다.
+//   이것도 config가 아니라 set으로 정한다 (config에 넣으면 적용되지 않는다)
 const init = `
 window.dataLayer = window.dataLayer || [];
 window.gtag = function () { window.dataLayer.push(arguments); };
 (function () {
-  var common = { app_version: ${JSON.stringify(APP_VERSION)} };
+  var id = ${JSON.stringify(GA_ID)};
+  var off = "ga-disable-" + id;
+  var internal = false;
   try {
     var team = new URLSearchParams(location.search).get("team");
     if (team === "1") localStorage.setItem(${JSON.stringify(TEAM_KEY)}, "1");
     if (team === "0") localStorage.removeItem(${JSON.stringify(TEAM_KEY)});
-    if (localStorage.getItem(${JSON.stringify(TEAM_KEY)}) === "1") common.traffic_type = "internal";
+    internal = localStorage.getItem(${JSON.stringify(TEAM_KEY)}) === "1";
   } catch (e) {}
+  var myOtt = null;
   try {
     var saved = JSON.parse(localStorage.getItem(${JSON.stringify(MY_OTT_KEY)}) || "null");
-    if (Array.isArray(saved)) common.user_properties = { my_ott: saved.join(",") || "any" };
+    if (Array.isArray(saved)) myOtt = saved.join(",") || "any";
   } catch (e) {}
+  window[off] = true;
   window.gtag("js", new Date());
-  window.gtag("config", ${JSON.stringify(GA_ID)}, common);
+  if (internal) window.gtag("set", { traffic_type: "internal" });
+  if (myOtt) window.gtag("set", "user_properties", { my_ott: myOtt });
+  window.gtag("config", id);
+  window.dataLayer.push(function () { window[off] = false; });
+  window.gtag("event", "page_view", { app_version: ${JSON.stringify(APP_VERSION)} });
 })();
 `;
 

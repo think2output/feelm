@@ -173,9 +173,14 @@ export default function HomeShell() {
       setPhase("result");
       scroller.current?.scrollTo(0, 0);
     };
-    const doc = document as Document & { startViewTransition?: (update: () => void) => unknown };
-    if (!doc.startViewTransition || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return show();
-    doc.startViewTransition(() => flushSync(show));
+    type Transition = { ready?: Promise<unknown>; finished?: Promise<unknown> };
+    const doc = document as Document & { startViewTransition?: (update: () => void) => Transition };
+    // 탭이 뒤에 가려져 있으면(다른 탭을 보는 중) 브라우저가 전환을 거부하므로, 움직임 없이 바로 바꾼다
+    if (!doc.startViewTransition || document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return show();
+    const transition = doc.startViewTransition(() => flushSync(show));
+    // 전환이 도중에 취소돼도(탭을 가림, 다른 전환이 끼어듦) 화면은 이미 바뀌어 있다. 취소 알림만 조용히 넘긴다
+    transition.ready?.catch(() => {});
+    transition.finished?.catch(() => {});
   }, [result]);
 
   const send = (text: string, chipId?: string) => {
