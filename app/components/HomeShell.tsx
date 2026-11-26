@@ -200,6 +200,11 @@ export default function HomeShell() {
     track(kind === "like" ? "feedback_like" : "feedback_dislike", { emotion: result.emotion, movie_id: result.movie.id });
   };
 
+  // "다른 후보도 고민했어요"를 펼쳤을 때. 칸은 서버가 후보를 보내 줄 때만 나온다
+  const expandCandidates = () => {
+    if (result) track("candidates_expand", { rec_index: recIndex.current, emotion: result.emotion });
+  };
+
   const changeOtt = (next: OttId[]) => {
     track("ott_select", { providers: next.join(",") || "any", is_first: myOtt === null });
     setMyOtt(next);
@@ -382,7 +387,7 @@ export default function HomeShell() {
             </div>
           )}
 
-          {phase === "result" && result && <Result key={result.recommendation_id} result={result} onGo={goWatch} onRetry={retry} onFeedback={giveFeedback} />}
+          {phase === "result" && result && <Result key={result.recommendation_id} result={result} onGo={goWatch} onRetry={retry} onFeedback={giveFeedback} onExpand={expandCandidates} />}
         </div>
       </main>
     </div>
