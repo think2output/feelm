@@ -44,6 +44,7 @@ export default function HomeShell() {
   const lastSent = useRef<Sent | null>(null);
   const leaveTimer = useRef<number | undefined>(undefined);
   const typed = useRef(false); // input_start는 처음 타이핑할 때 한 번만 보낸다
+  const recIndex = useRef(0); // 이번 방문에서 몇 번째로 받은 추천인지 (GA rec_index). 첫 추천이 1
 
   // 서버 미리 깨우기: 사용자가 입력하는 동안 서버가 준비되게 한다
   useEffect(() => {
@@ -113,6 +114,7 @@ export default function HomeShell() {
           if (id !== seq.current) return;
         }
         track("recommend_success", {
+          recommendation_id: res.recommendation_id,
           emotion: res.emotion,
           movie_id: res.movie.id,
           latency_ms: res.meta.latency_ms,
@@ -120,7 +122,15 @@ export default function HomeShell() {
           cold_start: res.meta.cold_start,
           on_my_ott: res.meta.on_my_ott,
         });
-        track("result_view", { emotion: res.emotion, movie_id: res.movie.id });
+        // 새 추천이 화면에 뜰 때만 회차를 올린다. 실패하면 여기까지 오지 않으므로 값이 그대로 남는다 (측정 계획서 4-1)
+        recIndex.current += 1;
+        track("result_view", {
+          recommendation_id: res.recommendation_id,
+          emotion: res.emotion,
+          movie_id: res.movie.id,
+          rec_index: recIndex.current,
+          on_my_ott: res.meta.on_my_ott,
+        });
         swap(() => {
           setResult(res);
           setPhase("result");
