@@ -68,10 +68,61 @@
   }
 }
 
+/* ---------- 고르는 과정 연출 (v1 시안) ---------- */
+
+/* 둥실: 카드가 제자리에서 위아래로 떠다닌다. 박자는 --bob-dur·--bob-delay로 카드마다 다르게 준다 */
+@keyframes home-bob {
+  0%,
+  100% {
+    transform: translateY(calc(var(--bob-range, 6px) * -1));
+  }
+  50% {
+    transform: translateY(var(--bob-range, 6px));
+  }
+}
+
+.home-bob {
+  animation: home-bob var(--bob-dur, 5s) ease-in-out var(--bob-delay, 0s) infinite;
+}
+
+/* 확정: 고른 카드 둘레에서 고리가 한 번 퍼져 나간다 */
+@keyframes home-burst {
+  from {
+    opacity: 0.75;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.22);
+  }
+}
+
+.home-burst {
+  animation: home-burst 1s var(--ease-out-expo) both;
+}
+
+/* 고르는 과정에서 확정된 카드가 결과 화면의 카드로 자리를 옮긴다(View Transitions).
+   화면 안에서 자리를 옮기는 움직임이라 천천히 출발해 천천히 멈춘다. 나머지 화면은 그 사이에 겹쳐서 바뀐다 */
+::view-transition-group(home-pick) {
+  animation-duration: 0.5s;
+  animation-timing-function: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.3s;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .home-rise,
-  .home-nudge {
+  .home-nudge,
+  .home-bob {
     animation: none;
+  }
+
+  .home-burst {
+    animation: none;
+    opacity: 0;
   }
 
   .home-press:active {
