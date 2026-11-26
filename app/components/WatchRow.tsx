@@ -13,13 +13,14 @@ type Props = {
   onGo: (provider: Provider) => void;
 };
 
-// 버튼 안 흰 알약에 넣는 글자 로고 (public/images/ott, 태오). 여기 없는 OTT(웨이브)는 서버가 준 TMDB 로고를 대신 쓴다
+// 버튼 안 흰 알약에 넣는 글자 로고 (public/images/ott, 태오). 여기 없는 OTT가 생기면 서버가 준 TMDB 로고를 대신 쓴다
 const LOGO: Partial<Record<OttId, string>> = {
   netflix: "/images/ott/netflix.svg",
   tving: "/images/ott/tving.svg",
   watcha: "/images/ott/watcha.svg",
   disney: "/images/ott/disney-plus.svg",
   coupang: "/images/ott/coupang-play.png",
+  wavve: "/images/ott/wavve.png",
 };
 
 // 볼 수 있는 곳 (v1 시안): OTT마다 "보러 가기" 버튼이 하나씩 있고, 폰에서는 옆으로 밀어서 고른다.
