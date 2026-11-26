@@ -1,5 +1,5 @@
 import "server-only";
-import type { ApiError, DirectionId, EmotionId, RecommendRequest, RecommendSuccess } from "@/types/api";
+import type { ApiError, DirectionId, EmotionId, RecommendRequest, RecommendSuccess, Reject } from "@/types/api";
 import { ALWAYS_AVOID, DARK_THEMES, careFor, touchesAny } from "./care";
 import { AiError, BudgetError, chatJson } from "./openai";
 import { detailUrls, findMovie, movieInfo, type MovieInfo } from "./tmdb";
@@ -13,6 +13,7 @@ const AI_TIMEOUT_MS = 10000; // 설계 문서는 6초지만 11/26 실측 7.5~8.4
 const RETRY_MIN_LEFT_MS = 7000; // 남은 시간이 이보다 적으면 AI를 다시 부르지 않는다
 const DETAIL_RESERVE_MS = 1500; // 후보 확인을 이만큼 일찍 끊어, 고른 영화의 상세 주소(위키데이터)를 조회할 시간을 남긴다
 const CANDIDATES = 8;
+const REJECTS = 4; // 고르는 과정 연출에서 빠지는 후보 수 (화면 Picking의 자리 4칸)
 // 후보 8편과 이유를 쓰는 데 추론까지 하면 6초를 넘었다(11/26 실측: low로 2회 모두 시간 초과). 그래서 추론을 최소로.
 const CANDIDATE_EFFORT = process.env.OPENAI_CANDIDATE_EFFORT ?? "none";
 
@@ -129,6 +130,13 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
 
   const { keywords, ...movie } = chosen.info; // keywords는 거르기에만 쓰고 응답에는 넣지 않는다
   void keywords;
+  // 연출용 "빠지는 후보": TMDB 확인을 통과한 나머지 후보를 AI 순위대로. 뺀 이유는 AI가 쓴 skip_reason.
+  // 확인된 영화만 쓰므로 포스터가 항상 있다. 모자라면 있는 만큼만(0편이면 화면이 연출을 건너뜀).
+  const rejects: Reject[] = checked
+    .filter((m) => m !== chosen)
+    .slice(0, REJECTS)
+    .map((m) => ({ id: m.info.id, title: m.info.title, poster_path: m.info.poster_path, reason: m.c.skip_reason }));
+
   // 위키데이터에 작품 ID가 있는 OTT는 앱 상세 화면 주소로 바꾼다. 없으면 검색·TMDB 링크 그대로.
   // 전체 15초 안에서 남은 만큼만 기다린다. 못 받으면 검색·TMDB 링크로 보낸다.
   const details = await within(detailUrls(movie.id), deadline - Date.now(), {});
@@ -146,6 +154,7 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
       direction: req.direction,
       message: ai.message,
       movie: { ...movie, providers, reason: chosen.c.pick_reason },
+      rejects,
       meta: {
         latency_ms: Date.now() - startedAt,
         cold_start: coldStart,
