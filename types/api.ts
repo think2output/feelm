@@ -155,11 +155,22 @@ export type RecommendSuccess = {
     // TMDB의 adult(성인물)와는 다른 값이다. 성인물은 서버가 후보에서 아예 뺀다.
     adult_only: boolean;
   };
+  // 고르는 과정 연출에서 "빠지는 후보"로 지나가는 영화 0~4편 (민주 답변 11/26).
+  // 추천작은 서버가 미리 뺀다. 0편이면 화면이 연출을 건너뛴다.
+  // 화면 테스트의 가짜 응답이 바로 깨지지 않게 선택 칸(?)으로 둔다. 서버는 항상 배열로 보낸다.
+  rejects?: Reject[];
   meta: {                      // 서버만 아는 값. 화면이 GA로 그대로 보냄
     latency_ms: number;
     cold_start: boolean;
     on_my_ott: boolean;
   };
+};
+
+export type Reject = {
+  id: number;                  // TMDB 영화 ID (추천작과 겹치는지 확인용)
+  title: string;               // 한국어 제목
+  poster_path: string;         // TMDB 이미지 경로 (화면이 주소 앞부분을 붙임, 배경색도 화면이 포스터에서 뽑음)
+  reason: string;              // 이번에 뺀 이유 (AI 문장)
 };
 
 export type RecommendResponse = RecommendSuccess | ErrorResponse;
