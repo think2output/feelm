@@ -13,7 +13,7 @@ import { useStored } from "@/lib/client/storage";
 import FaceIcon from "./FaceIcon";
 import Orb, { type OrbState } from "./Orb";
 import OttPicker from "./OttPicker";
-import Picking from "./Picking";
+import Picking, { shownRejects } from "./Picking";
 import Result, { type Feedback } from "./Result";
 import "./home.css";
 
@@ -41,6 +41,13 @@ const FINDING_SLOW_MS = 3500;
 // 찾는 중에 칩이 흐려지고 살짝 물러나는 전환 (v1 시안: 확 들어와서 천천히 멈춘다)
 const WAIT_SHIFT: CSSProperties = { transitionDuration: "500ms", transitionTimingFunction: "cubic-bezier(0.1, 1, 0.1, 1)" };
 const NO_REJECTS: Reject[] = []; // 응답에 연출용 후보가 없을 때 쓰는 빈 목록 (매번 새로 만들지 않게 밖에 둔다)
+
+// 결과 화면의 "다른 후보도 고민했어요"에 넣을 후보: 고르는 과정 연출에 나온 후보 그대로다(0~4편, 우현 결정 11/27).
+// 연출에서 지나간 후보를 결과에서 다시 볼 수 있게 하는 칸이라, 연출과 같은 목록(shownRejects)을 쓴다.
+// 포스터 없이 제목과 뺀 이유만 넘긴다. 1편뿐이어도 보여 주고, 한 편도 없으면 칸 자체가 나오지 않는다
+function consideredOf(result: RecommendSuccess) {
+  return shownRejects(result.rejects ?? NO_REJECTS, result.movie.id).map((r) => ({ title: r.title, reason: r.reason }));
+}
 
 // 다시 시도해도 소용없는 오류(오늘은 쉬어요, 입력 문제)에는 "다시 시도" 버튼을 보여 주지 않는다
 const RETRYABLE: ClientError[] = ["timeout", "ai_invalid", "no_provider", "network"];
@@ -463,7 +470,7 @@ export default function HomeShell() {
     track(kind === "like" ? "feedback_like" : "feedback_dislike", { emotion: result.emotion, movie_id: result.movie.id });
   };
 
-  // "다른 후보도 고민했어요"를 펼쳤을 때. 칸은 서버가 후보를 보내 줄 때만 나온다
+  // "다른 후보도 고민했어요"를 펼쳤을 때. 칸은 서버가 후보(rejects)를 보내 줄 때만 나온다
   const expandCandidates = () => {
     if (result) track("candidates_expand", { rec_index: recIndex.current, emotion: result.emotion });
   };
@@ -796,7 +803,7 @@ export default function HomeShell() {
             />
           )}
 
-          {phase === "result" && result && <Result key={result.recommendation_id} result={result} hasMyOtt={(myOtt?.length ?? 0) > 0} onGo={goWatch} onRetry={retry} onFeedback={giveFeedback} onExpand={expandCandidates} onOpinion={giveOpinion} />}
+          {phase === "result" && result && <Result key={result.recommendation_id} result={result} hasMyOtt={(myOtt?.length ?? 0) > 0} onGo={goWatch} onRetry={retry} onFeedback={giveFeedback} considered={consideredOf(result)} onExpand={expandCandidates} onOpinion={giveOpinion} />}
         </div>
       </main>
     </div>
