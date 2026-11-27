@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { ArrowRight, CircleAlert, RotateCw } from "lucide-react";
-import { EMOTION_DIRECTIONS, EMOTIONS, type DirectionId, type EmotionId, type OttId, type Provider, type RecommendSuccess, type Reject } from "@/types/api";
+import { EMOTION_DIRECTIONS, EMOTIONS, type DirectionId, type EmotionId, type OttId, type Provider, type RecommendSuccess, type Reject, type SeenMovie } from "@/types/api";
 import { copy } from "@/content/copy";
 import { requestEmotion, requestRecommend, warm, type ClientError } from "@/lib/client/api";
 import { MY_OTT_KEY, ottValue, setMyOttProperty, track } from "@/lib/client/analytics";
 import { nextRecIndex } from "@/lib/client/recIndex";
+import { SEEN_KEY, addSeen, cleanSeen } from "@/lib/client/seen";
 import { useStored } from "@/lib/client/storage";
 import FaceIcon from "./FaceIcon";
 import Orb, { type OrbState } from "./Orb";
@@ -93,6 +94,15 @@ export default function HomeShell() {
   const [leaving, setLeaving] = useState(false);
   // 내 OTT는 브라우저에 기억한다. null = 아직 고른 적 없음, 빈 배열 = "상관없어요"
   const [myOtt, setMyOtt, ottReady] = useStored<OttId[] | null>(MY_OTT_KEY, null);
+  // 최근 추천받은 영화 (lib/client/seen.ts). 추천 요청에 실어 보내면 서버가 그 영화들을 빼고 고른다.
+  // 저장된 값은 깨졌을 수 있어 한 번 걸러서 쓴다. 읽지 못하면 빈 목록이고, 추천은 그대로 된다.
+  const [storedSeen, saveSeen] = useStored<unknown>(SEEN_KEY, null);
+  // 요청을 만드는 recommend는 useCallback이라 상태로 읽으면 옛 목록을 붙잡을 수 있다.
+  // 그래서 ref에 두고, 저장할 때 바로 같이 바꾼다. 결과가 뜬 직후 "다른 영화 추천"을 눌러도 방금 본 영화가 빠진다
+  const seen = useRef<SeenMovie[]>([]);
+  useEffect(() => {
+    seen.current = cleanSeen(storedSeen); // 처음 읽었을 때와 다른 탭에서 바뀌었을 때
+  }, [storedSeen]);
 
   const seq = useRef(0); // 요청 번호. 오래된 응답이 새 화면을 덮어쓰지 못하게 한다
   const inFlight = useRef(false);
@@ -237,6 +247,8 @@ export default function HomeShell() {
           my_ott: myOtt ?? [], // 고르지 않고 넘어가면 "상관없어요"로 처리
           emotion: choice.emotion,
           direction: choice.direction,
+          // 최근 추천받은 영화. 없으면 칸 자체를 보내지 않는다
+          ...(seen.current.length ? { seen: seen.current } : {}),
         });
         const waitMs = Math.round(performance.now() - startedAt);
         if (id !== seq.current) return;
@@ -278,6 +290,9 @@ export default function HomeShell() {
     if (!result) return;
     // 결과가 실제로 화면에 뜨는 순간에 회차를 올리고 기록한다. 실패하면 여기까지 오지 않으므로 값이 그대로 남는다 (측정 계획서 4-1)
     recIndex.current = nextRecIndex(); // 새로고침해도 이어지게 탭 저장소에 기억한다 (lib/client/recIndex.ts)
+    // 본 영화로 기억하는 것도 같은 순간이다("보러 가기"를 누를 때가 아니다). 그래야 "다른 영화 추천"에서 방금 본 영화가 바로 빠진다
+    seen.current = addSeen(seen.current, { id: result.movie.id, title: result.movie.title });
+    saveSeen(seen.current);
     track("result_view", {
       recommendation_id: result.recommendation_id,
       emotion: result.emotion,
@@ -298,7 +313,7 @@ export default function HomeShell() {
     // 전환이 도중에 취소돼도(탭을 가림, 다른 전환이 끼어듦) 화면은 이미 바뀌어 있다. 취소 알림만 조용히 넘긴다
     transition.ready?.catch(() => {});
     transition.finished?.catch(() => {});
-  }, [result]);
+  }, [result, saveSeen]);
 
   const send = (text: string, chipId?: string) => {
     const value = text.trim().slice(0, INPUT_MAX);

@@ -1,0 +1,37 @@
+import { MAX_SEEN, type SeenMovie } from "@/types/api";
+
+// 최근 추천받은 영화 목록 (추천 요청의 seen 칸).
+// "추천이 비슷하게 나온다"는 피드백이 있어서, 이 브라우저에서 최근에 추천받은 영화를 기억했다가 서버에 알려 준다.
+// 서버는 그 영화들을 빼고 고른다. 로그인이 없어서 브라우저 저장소(localStorage)에 둔다.
+// 저장하는 것은 영화 ID와 제목뿐이다. 사용자가 쓴 문장은 저장하지 않는다.
+
+export const SEEN_KEY = "feelm:seen";
+const TITLE_MAX = 100; // 서버(lib/server/variety.ts)가 받아 주는 제목 길이와 같다
+
+const valid = (s: unknown): s is SeenMovie => {
+  if (typeof s !== "object" || s === null) return false;
+  const { id, title } = s as { id?: unknown; title?: unknown };
+  return typeof id === "number" && Number.isInteger(id) && id > 0 && typeof title === "string" && title.length > 0 && title.length <= TITLE_MAX;
+};
+
+/**
+ * 저장소에서 읽은 값을 믿을 수 있는 목록으로 고친다.
+ * 사용자가 고쳤거나 깨진 값일 수 있어서 하나씩 확인한다: 모양이 틀린 항목은 버리고, 같은 영화는 앞의 것만 남기고, MAX_SEEN편까지만 쓴다.
+ */
+export function cleanSeen(raw: unknown): SeenMovie[] {
+  if (!Array.isArray(raw)) return [];
+  const ids = new Set<number>();
+  const list: SeenMovie[] = [];
+  for (const item of raw) {
+    if (!valid(item) || ids.has(item.id)) continue;
+    ids.add(item.id);
+    list.push({ id: item.id, title: item.title }); // 필요한 두 칸만 남긴다
+    if (list.length === MAX_SEEN) break;
+  }
+  return list;
+}
+
+/** 방금 추천받은 영화를 맨 앞에 넣는다. 이미 있던 영화면 맨 앞으로 옮기고, MAX_SEEN편을 넘으면 오래된 것부터 빠진다. */
+export function addSeen(list: SeenMovie[], movie: SeenMovie): SeenMovie[] {
+  return cleanSeen([movie, ...list]);
+}
