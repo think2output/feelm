@@ -290,18 +290,39 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
                         <span className="mr-1 text-sm text-ink">어디서 보세요?</span>
                         {MY_OTT_CHOICES.map((id) => {
                           const on = myOtts.includes(id);
+                          const ott = OTTS[id];
+                          // 11/27: 글자 대신 OTT 로고. 결과 화면 "보러 가기"와 같은 흰 알약(76×40)을 홈에서는 줄여 쓴다.
+                          // 웹(1024px~): 20% 줄임(61×32, 로고 폭 0.8배) · 폰: 거기서 10% 더 줄임(55×29, 로고 폭 0.72배)
+                          // 누르는 칸은 그대로 44px 이상(min-h-11)이라 손가락으로 누르기 쉬운 크기는 유지된다.
+                          // 로고들이 흰 바탕 기준이라 어두운 칩에 바로 올리지 않는다. 고르면 앰버 테두리와 체크 배지가 붙는다
                           return (
                             <button
                               key={id}
                               type="button"
                               aria-pressed={on}
+                              aria-label={ott.name}
                               onClick={() => toggleOtt(id)}
-                              className={`press inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-full border px-3 text-xs ${
-                                on ? "border-amber bg-amber/10 text-amber-soft" : "border-white/15 bg-surface/70 text-ink hover:border-amber/50 hover:text-amber-soft"
-                              }`}
+                              className="press relative grid min-h-11 cursor-pointer place-items-center rounded-full"
                             >
-                              {on && <Check size={14} aria-hidden />}
-                              {OTTS[id].name}
+                              <span
+                                className={`grid h-[29px] w-[55px] place-items-center rounded-full bg-white px-1.5 transition-[box-shadow,opacity] duration-200 ${w("lg:h-8 lg:w-[61px] lg:px-2")} ${
+                                  on ? "shadow-[0_0_0_2px_var(--color-bg),0_0_0_4px_var(--color-amber)]" : "opacity-80 hover:opacity-100"
+                                }`}
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={ott.logo}
+                                  alt=""
+                                  draggable={false}
+                                  style={{ "--logo-m": `${Math.round(ott.logoW * 0.72)}px`, "--logo-l": `${Math.round(ott.logoW * 0.8)}px` } as React.CSSProperties}
+                                  className={`h-auto w-[var(--logo-m)] max-w-none shrink-0 ${w("lg:w-[var(--logo-l)]")}`}
+                                />
+                              </span>
+                              {on && (
+                                <span aria-hidden className="absolute -right-1 -top-0.5 grid size-4 place-items-center rounded-full bg-amber text-black">
+                                  <Check size={11} strokeWidth={3} />
+                                </span>
+                              )}
                             </button>
                           );
                         })}
