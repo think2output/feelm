@@ -65,6 +65,9 @@ export type Movie = {
   vote_count: number;          // 평가한 사람 수
   genres: string[];            // 한국어 장르 이름
   still_paths: string[];       // 스틸컷 TMDB 이미지 경로. 없으면 빈 배열
+  // 관객 반응 0~3줄 (PRD 1.10.6). 유튜브 리뷰 댓글을 AI가 미리 요약한 문장, 한 줄 40자 안(서버가 지킴).
+  // 원문 인용·스포일러 없음. 칸이 없거나 빈 배열이면 화면이 칸 숨김 (목록 밖 영화·수집 전 영화)
+  audience_notes?: string[];
 };
 
 // 볼 수 있는 곳 (C3: OTT 이름 + 로고 + 보러 가기)
