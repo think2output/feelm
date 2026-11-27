@@ -1,6 +1,14 @@
 /* 첫 화면의 움직임 (v1 시안에서 옮겨 옴). transform·opacity·scale만 써서 가볍게 움직인다.
    색·글꼴·이징 변수는 app/globals.css의 것을 그대로 쓴다. */
 
+/* 하-7 v1 시안의 가속도 (시안 globals.css의 --ease-linger · --ease-exit와 같은 값. 실제 globals.css에는 아직 없어서 여기 둔다).
+   잔향: 나타날 때는 확 들어와서 아주 천천히 멈추며 여운이 남는다.
+   나감: 사라질 때는 천천히 출발했다가 빠르게 빠진다. 나갈 때는 여운을 남기지 않는다 */
+:root {
+  --home-ease-linger: cubic-bezier(0.1, 1, 0.1, 1);
+  --home-ease-exit: cubic-bezier(0.8, 0, 0.8, 0);
+}
+
 /* 떠오름: 내용이 아래에서 올라오며 나타난다. 순서는 --rise-delay로 준다 */
 @keyframes rise {
   from {
@@ -14,7 +22,7 @@
 }
 
 .home-rise {
-  animation: rise 0.7s var(--ease-out-expo) var(--rise-delay, 0s) both;
+  animation: rise 0.7s var(--home-ease-linger) var(--rise-delay, 0s) both;
 }
 
 /* 누르는 반응: 누르는 곳은 모두 같은 크기·같은 시간으로 살짝 눌린다 */
@@ -26,6 +34,36 @@
 
 .home-press:active {
   scale: 0.97;
+}
+
+/* 내 OTT 고르기가 닫힌 뒤: 접힌 한 줄이 눌려 있다가 살짝 넘치고 제자리로 돌아온다(쫀득한 느낌).
+   납작하게 눌린 데서 시작해 크게 넘쳤다가(14%) 두 번 출렁이며 잦아든다. 옆으로 넘칠 때 위아래는 덜 넘쳐서 젤리처럼 보인다.
+   크기만 움직이고, 나타남은 앞쪽에서 빨리 끝낸다 */
+@keyframes home-ott-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.6, 0.5);
+  }
+  22% {
+    opacity: 1;
+  }
+  38% {
+    transform: scale(1.14, 1.08);
+  }
+  58% {
+    transform: scale(0.95, 0.97);
+  }
+  78% {
+    transform: scale(1.03, 1.015);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.home-ott-pop {
+  animation: home-ott-pop 0.6s cubic-bezier(0.23, 1, 0.32, 1) both;
 }
 
 /* 오브 뒤의 빛 번짐. blur 필터 대신 방사형 그라데이션을 써서 가장자리가 네모로 끊기지 않는다 */
@@ -98,7 +136,7 @@
 }
 
 .home-burst {
-  animation: home-burst 1s var(--ease-out-expo) both;
+  animation: home-burst 1s var(--home-ease-linger) both;
 }
 
 /* 중-7 뺀 이유를 읽는 시간: 이유 아래 얇은 게이지가 카드가 빠질 때까지 줄어든다.
@@ -180,6 +218,7 @@
 @media (prefers-reduced-motion: reduce) {
   .home-rise,
   .home-nudge,
+  .home-ott-pop,
   .home-bob {
     animation: none;
   }

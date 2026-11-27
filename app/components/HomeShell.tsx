@@ -466,11 +466,12 @@ export default function HomeShell() {
 
   return (
     <div className="relative flex h-dvh w-full flex-col overflow-clip bg-bg">
-      {/* 오브 뒤의 빛 번짐. 스크롤 영역(main) 안에 두면 헤더 경계에서 잘리므로 바깥에 두고, 오브 중심을 따라 같은 시간·곡선으로 움직인다 */}
+      {/* 오브 뒤의 빛 번짐. 스크롤 영역(main) 안에 두면 헤더 경계에서 잘리므로 바깥에 두고, 오브 중심을 따라 같은 시간·곡선으로 움직인다.
+          하-6(QA 11/27 "빛 번짐을 지금보다 10% 줄이기"): 지름을 440px에서 396px로 줄였다 */}
       {phase !== "result" && (
       <span
         aria-hidden
-        className={`home-glow pointer-events-none absolute left-1/2 size-[440px] rounded-full transition-[top,transform] duration-700 ease-out-expo motion-reduce:transition-none`}
+        className={`home-glow pointer-events-none absolute left-1/2 size-[396px] rounded-full transition-[top,transform] duration-700 ease-(--home-ease-linger) motion-reduce:transition-none`}
         style={{ top: 68 + (big ? orbTop + 66 : 24), transform: `translate(-50%, -50%) scale(${big ? 1 : 0.5})` }}
       />
       )}
@@ -489,11 +490,11 @@ export default function HomeShell() {
         {/* 오브: 한 개를 계속 써서, 화면이 바뀌어도 끊기지 않고 이어진다. 결과에서는 말 걸기 옆의 작은 오브가 대신한다 (v1 시안) */}
         {phase !== "result" && (
         <div
-          className="relative mx-auto w-40 shrink-0 transition-[height,margin] duration-700 ease-out-expo motion-reduce:transition-none"
+          className="relative mx-auto w-40 shrink-0 transition-[height,margin] duration-700 ease-(--home-ease-linger) motion-reduce:transition-none"
           style={{ height: big ? 132 : 48, marginTop: big ? orbTop : 0 }}
         >
           <div
-            className="absolute left-1/2 top-1/2 transition-transform duration-700 ease-out-expo motion-reduce:transition-none"
+            className="absolute left-1/2 top-1/2 transition-transform duration-700 ease-(--home-ease-linger) motion-reduce:transition-none"
             style={{ transform: `translate(-50%, -50%) scale(${big ? 1 : 0.34})` }}
           >
             <Orb size={112} state={orbState} />
@@ -503,7 +504,7 @@ export default function HomeShell() {
 
         {/* 단계마다 바뀌는 내용. 화면이 바뀔 때 먼저 흐려졌다가 새 내용으로 돌아온다 */}
         <div
-          className={`mx-auto flex w-full max-w-[560px] shrink-0 grow flex-col transition-opacity ease-out motion-reduce:transition-none ${phase === "result" ? "lg:max-w-[880px]" : ""}`}
+          className={`mx-auto flex w-full max-w-[560px] shrink-0 grow flex-col transition-opacity ease-(--home-ease-exit) motion-reduce:transition-none ${phase === "result" ? "lg:max-w-[880px]" : ""}`}
           style={{ opacity: leaving ? 0 : 1, transitionDuration: `${LEAVE_MS}ms` }}
         >
           {phase === "input" && (
@@ -514,7 +515,10 @@ export default function HomeShell() {
               </p>
 
               {/* 글을 쓰지 않아도 되는 가장 쉬운 길. 누르면 그 문장이 바로 보내진다 */}
-              <ul aria-label={copy.input.chipsLabel} className="mt-6 flex flex-wrap justify-center gap-2 px-4">
+              {/* 웹(1024px~, 11/27 시안): 칩 묶음 폭을 좁혀 3개 + 2개 두 줄로 가운데 모은다. 폰은 그대로다.
+                  시안 값은 414px인데, Pretendard가 깔리지 않은 컴퓨터에서는 글자가 조금 넓어 첫 줄 세 개가 415px이 되어 2 + 2 + 1로 깨진다.
+                  그래서 여유를 둬 440px로 잡는다. 네 번째 칩까지 들어가려면 520px이 넘어야 해서 3 + 2는 그대로 유지된다 */}
+              <ul aria-label={copy.input.chipsLabel} className="mt-6 flex flex-wrap justify-center gap-2 px-4 lg:mx-auto lg:w-full lg:max-w-[440px] lg:px-0">
                 {copy.chips.map((c, i) => (
                   <li key={c.id} className="home-rise" style={delay(0.12 + i * 0.04)}>
                     <button
@@ -532,7 +536,8 @@ export default function HomeShell() {
               </ul>
 
               {/* 폰에서는 입력창이 화면 아래에 붙고, 넓은 화면에서는 칩 바로 아래에 온다 */}
-              <div className="mt-auto flex flex-col gap-2 px-4 pb-5 pt-6 lg:mt-4">
+              {/* 웹: 칩 바로 아래 16px에 내 OTT 줄, 그 아래 8px에 입력창이 온다 */}
+              <div className="mt-auto flex flex-col gap-2 px-4 pb-5 pt-6 lg:mt-4 lg:pt-0">
                 <OttPicker value={myOtt} ready={ottReady} onChange={changeOtt} />
                 <form
                   className="relative"
