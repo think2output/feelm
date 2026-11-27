@@ -1,5 +1,5 @@
 import "server-only";
-import type { ApiError, DirectionId, EmotionId, RecommendRequest, RecommendSuccess, Reject } from "@/types/api";
+import type { ApiError, DirectionId, EmotionId, OttId, RecommendRequest, RecommendSuccess, Reject } from "@/types/api";
 import { ALWAYS_AVOID, DARK_THEMES, careFor, touchesAny } from "./care";
 import { AiError, BudgetError, chatJson } from "./openai";
 import { detailUrls, findMovie, movieInfo, type MovieInfo } from "./tmdb";
@@ -31,6 +31,11 @@ const DIRECTION_ASK: Record<DirectionId, string> = {
   thrill: "푹 빠져들게 하는 몰입감 있고 두근거리는 영화",
   vent: "속이 시원해지는 통쾌한 영화",
   think: "보고 나서 여운이 남는 영화",
+};
+
+// AI에게 알려 줄 OTT 이름 (화면 문구 파일과 따로 둔다: 서버 프롬프트용)
+const OTT_NAME: Record<OttId, string> = {
+  netflix: "넷플릭스", tving: "티빙", coupang: "쿠팡플레이", disney: "디즈니+", wavve: "웨이브", watcha: "왓챠",
 };
 
 type Candidate = { title: string; original_title: string; year: number; pick_reason: string; skip_reason: string };
@@ -66,7 +71,9 @@ function within<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
  * 실패하면 이유를 돌려준다: 시간 초과면 timeout, 형식 오류면 ai_invalid (화면·GA가 구분한다)
  */
 async function getCandidates(req: RecommendRequest, avoidThemes: string[], deadline: number) {
-  const user = `사용자 문장: ${req.text}\n감정: ${req.emotion}\n원하는 것: ${DIRECTION_ASK[req.direction]}`;
+  // 고른 OTT를 AI에게 알려 준다. 모르고 고르면 후보 8편이 모두 다른 OTT 영화라 넓혀지는 경우가 생겼다(QA 상-1).
+  const ott = req.my_ott.length ? `\n사용자가 구독한 OTT: ${req.my_ott.map((o) => OTT_NAME[o]).join(", ")} (한국에서 이 OTT로 볼 수 있는 영화를 우선 고른다)` : "";
+  const user = `사용자 문장: ${req.text}\n감정: ${req.emotion}\n원하는 것: ${DIRECTION_ASK[req.direction]}${ott}`;
   let failure: ApiError = "ai_invalid";
   for (let attempt = 0; attempt < 2; attempt++) {
     const left = deadline - Date.now();
