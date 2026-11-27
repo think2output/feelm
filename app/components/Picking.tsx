@@ -61,9 +61,6 @@ const TONE_MS = ms(500); // 문구 색·그림자가 바뀌는 시간
 const BURST_MS = ms(1000); // 확정 고리가 퍼지는 시간
 const REDUCED_MS = 1400; // 움직임 줄이기 설정에서는 떠다니는 장면을 건너뛰고 고른 한 장만 잠깐 보여 준다
 
-// TODO(태오님께 요청): 화면 문구는 content/copy.ts에서 가져와야 한다. copy.picking.skip이 생기면 이 줄을 지우고 바꾼다
-const SKIP_LABEL = "결과 바로 볼게요";
-
 type Props = {
   /** 최종으로 고른 한 편 (서버 응답) */
   movieId: number;
@@ -247,7 +244,7 @@ export default function Picking({ movieId, title, posterPath, rejects, onDone }:
         disabled={stage !== "floating"}
         className={`min-h-11 cursor-pointer px-3 text-xs text-ink-muted underline underline-offset-4 hover:text-ink ${stage === "floating" ? "" : "invisible"}`}
       >
-        {SKIP_LABEL}
+        {copy.picking.skip}
       </button>
     </div>
   );

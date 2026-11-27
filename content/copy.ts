@@ -117,6 +117,7 @@ export const copy = {
   picking: {
     comparing: (count: number) => `후보 ${count}편을 비교하고 있어요…`,
     chosen: "한 편 골랐어요",
+    skip: "결과 바로 볼게요", // 고르는 과정을 건너뛰고 바로 결과로 (QA 중-7)
   },
   result: {
     picked: "하나 골랐어요",

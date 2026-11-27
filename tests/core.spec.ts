@@ -151,8 +151,7 @@ test.describe("고르는 과정 연출", () => {
     await send(page);
     await skipButton(page).click();
 
-    // 문구는 아직 content/copy.ts에 없어서(태오님께 요청) 글자로 찾는다
-    await page.getByRole("button", { name: "결과 바로 볼게요" }).click();
+    await page.getByRole("button", { name: copy.picking.skip }).click();
     await expect(retryCard(page)).toBeVisible({ timeout: 5_000 });
     await expect(page.getByRole("heading", { name: "기생충" })).toBeVisible();
   });
