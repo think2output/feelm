@@ -13,9 +13,10 @@ test.describe("위기 안내", () => {
     await expect(page.getByRole("heading", { name: copy.crisis.title })).toBeVisible();
     await expect(page.getByText(copy.crisis.body)).toBeVisible();
     await expect(page.getByRole("button", { name: copy.crisis.next })).toBeVisible();
-    // 마우스로 쓰는 기기(전화를 걸 수 없음)에서는 번호를 크게 보여 준다
+    // 번호만 크게 안내하고, 전화 걸기 버튼은 두지 않는다 (설계 문서 1.10.4)
     await expect(page.getByText("109", { exact: true })).toBeVisible();
     await expect(page.getByText(copy.crisis.pcHint)).toBeVisible();
+    await expect(page.locator('a[href^="tel:"]')).toHaveCount(0);
 
     expect(calls.recommend).toHaveLength(0);
   });
@@ -36,13 +37,14 @@ test.describe("위기 안내", () => {
 test.describe("위기 안내 (손가락으로 쓰는 기기)", () => {
   test.use({ hasTouch: true, isMobile: true });
 
-  test("전화 버튼을 누르면 109로 바로 이어진다", async ({ page }) => {
+  test("폰에서도 번호만 안내하고, 전화 걸기 버튼은 없다", async ({ page }) => {
     await mockApi(page, { emotion: { ok: true, crisis: true } });
     await page.goto("/");
     await send(page, TEXT);
 
-    const call = page.getByRole("link", { name: copy.crisis.call });
-    await expect(call).toBeVisible();
-    await expect(call).toHaveAttribute("href", "tel:109");
+    await expect(page.getByText("109", { exact: true })).toBeVisible();
+    await expect(page.getByText(copy.crisis.pcHint)).toBeVisible();
+    await expect(page.locator('a[href^="tel:"]')).toHaveCount(0);
+    await expect(page.getByRole("button", { name: copy.crisis.next })).toBeVisible();
   });
 });
