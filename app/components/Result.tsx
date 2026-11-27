@@ -50,11 +50,11 @@ function formatVotes(n: number) {
 }
 
 // 결과 (딱 1편, v1 시안의 배치). 믿을 근거를 먼저 보여 주고 보러 가기는 그 바로 아래에 둔다.
-// 폰: 말 걸기 → 카드(제목 + 평점·상영시간·장르) → 볼 수 있는 곳(밀어서 고르는 보러 가기) → 고른 이유·줄거리 → 다시 추천받기
+// 폰: 말 걸기 → 카드(제목 + 평점·상영시간·장르) → 볼 수 있는 곳(밀어서 고르는 보러 가기) → 고른 이유·줄거리·관객 반응 → 다시 추천받기
 // 넓은 화면(1024px~): 왼쪽에 카드와 보러 가기, 오른쪽에 고른 이유부터 나머지.
 // 평점·상영시간은 없을 수 있다. 없으면 그 자리만 빠지고 배치는 그대로다.
 // 그 아래: 고민했던 후보(접어 둠) → 좋아요·싫어요.
-// 시안에 있는 본 사람의 한 줄은 서버 약속이 생기면 넣는다 (설계 문서 "공개 뒤").
+// 관객 반응("먼저 본 사람들")은 서버가 줄 때만(1~3줄) 줄거리 아래에 나온다. 없으면 칸 전체가 빠진다 (PRD 1.10.6).
 export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, considered = [], onExpand, onOpinion }: Props) {
   const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -66,6 +66,7 @@ export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, co
   const opinionSection = useRef<HTMLElement>(null);
   const inlineUsed = useRef(false);
   const m = result.movie;
+  const notes = m.audience_notes ?? [];
 
   const openOpinion = (e: MouseEvent<HTMLButtonElement>) => {
     onOpinion();
@@ -178,6 +179,25 @@ export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, co
             </dt>
             <dd className="mt-1 text-ink-muted">{m.overview}</dd>
           </div>
+          {/* 관객 반응: 유튜브 리뷰 댓글을 AI가 미리 요약한 문장. 지어낸 후기처럼 보이지 않게, 값이 없으면 제목과 "AI 요약" 표시까지 그리지 않는다.
+              보여 주기만 하는 칸이라 GA 이벤트는 없다 */}
+          {notes.length > 0 && (
+            <div>
+              <dt className="text-xs font-medium text-amber-soft">{copy.result.audienceTitle}</dt>
+              <dd className="mt-1 text-ink-muted">
+                <ul className="flex flex-col gap-1">
+                  {notes.map((note, i) => (
+                    // 점은 첫 줄 가운데 높이에 고정한다. 글이 두 줄로 넘어가도 둘째 줄이 점 아래로 들어가지 않고 글끼리 맞춰진다
+                    <li key={i} className="flex gap-2">
+                      <span aria-hidden className="mt-[9px] size-1 shrink-0 rounded-full bg-ink-muted" />
+                      <span className="min-w-0">{note}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-[11px] leading-normal">{copy.result.audienceSource}</p>
+              </dd>
+            </div>
+          )}
         </dl>
 
         {/* 고민했던 후보: 선택지가 아니라 고민의 흔적이라 포스터 없이 제목과 뺀 이유만, 눌러도 바뀌지 않는다 */}
