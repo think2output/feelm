@@ -269,8 +269,9 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
                 <h1 className="mt-4 whitespace-pre-line px-8 text-center font-serif text-xl leading-7">{"오늘 어떤 하루였어요?\n딱 한 편만 골라 드릴게요."}</h1>
                 <p className="mx-auto mt-3 max-w-[300px] px-2 text-center text-sm leading-5 text-ink-muted">지금 마음을 한 줄로 적거나, 아래에서 골라 주세요.</p>
 
-                {/* 웹(Figma 1 입력 · 1440, 11/27): 칩 묶음 폭을 414px로 좁혀 3개 + 2개 두 줄로 가운데 모은다 */}
-                <ul aria-label="예시" className={`mt-6 flex flex-wrap justify-center gap-2 px-4 ${w("lg:mx-auto lg:w-full lg:max-w-[414px] lg:px-0")}`}>
+                {/* 웹(Figma 1 입력 · 1440, 11/27): 칩 묶음 폭을 414px로 좁혀 3개 + 2개 두 줄로 가운데 모은다.
+                    안내 문장과의 사이는 54px (Figma 1-2 입력 · 펼침 · 1440, 11/27 저녁) */}
+                <ul aria-label="예시" className={`mt-6 flex flex-wrap justify-center gap-2 px-4 ${w("lg:mx-auto lg:mt-[54px] lg:w-full lg:max-w-[414px] lg:px-0")}`}>
                   {EXAMPLE_CHIPS.map((label) => (
                     <li key={label}>
                       <button type="button" disabled={inputError === "daily_cap"} onClick={() => send(label)} className={`${chip(false)} disabled:cursor-default disabled:opacity-40`}>
@@ -280,11 +281,11 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
                   ))}
                 </ul>
 
-                {/* 웹: 칩 바로 아래 16px에 내 OTT 줄, 그 아래 8px에 입력창(Figma 1 입력 · 1440) */}
-                <div className={`mt-auto flex flex-col gap-2 px-4 pb-5 pt-6 ${w("lg:mt-4 lg:pt-0")}`}>
+                {/* 웹: 칩 아래 36px에 내 OTT 줄, 그 아래 28px에 입력창(Figma 1-2 입력 · 펼침 · 1440, 11/27 저녁). 폰은 그대로 16px · 8px */}
+                <div className={`mt-auto flex flex-col gap-2 px-4 pb-5 pt-6 ${w("lg:mt-9 lg:pt-0")}`}>
                   {/* 내 OTT(배포 사이트와 같은 자리·문구). 접혀 있을 때는 "내 OTT: 넷플릭스 ✎" 한 줄이고, 누르면 그 자리에서 고르는 칩 줄로 바뀐다.
                       여러 곳을 고를 수 있고, 하나도 안 고르면 "상관없어요"다 */}
-                  <div className="flex min-h-11 items-center justify-center">
+                  <div className={`flex min-h-11 items-center justify-center ${w("lg:mb-5")}`}>
                     {ottOpen ? (
                       <div role="group" aria-label="어디서 보세요?" className="rise flex flex-wrap items-center justify-center gap-1.5">
                         <span className="mr-1 text-sm text-ink">어디서 보세요?</span>
@@ -302,7 +303,8 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
                               aria-pressed={on}
                               aria-label={ott.name}
                               onClick={() => toggleOtt(id)}
-                              className="press relative grid min-h-11 cursor-pointer place-items-center rounded-full"
+                              // 웹: 누르는 칸 폭 65px(알약 61px + 양옆 2px). Figma Chip/OTT logo의 Size=Web과 같다
+                              className={`press relative grid min-h-11 cursor-pointer place-items-center rounded-full ${w("lg:px-0.5")}`}
                             >
                               <span
                                 className={`grid h-[29px] w-[55px] place-items-center rounded-full bg-white px-1.5 transition-[box-shadow,opacity] duration-200 ${w("lg:h-8 lg:w-[61px] lg:px-2")} ${
