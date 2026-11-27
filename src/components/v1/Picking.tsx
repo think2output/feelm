@@ -1,18 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Candidate } from "@/data/v1";
 import FeelCard from "./FeelCard";
 
 // 카드 다섯 장이 떠 있는 자리: 무대 가운데에서 떨어진 거리(px), 크기, 기울기. 크기와 기울기가 서로 달라 깊이감이 생긴다.
 // 마지막 자리(오른쪽 아래)에 최종으로 고를 카드가 놓인다. 처음부터 가운데에 두면 결과가 미리 보이기 때문이다.
+// 회의(11/27, 민주): 모바일에서 카드가 작아 포스터가 잘 안 보여서 키웠다(폭 약 96~120px → 약 139~158px).
+// 좌표는 아래 무대(390×480) 기준이고, 들여다보며 커지고(×1.16) 둥실거려도(±9px) 무대 밖으로 나가지 않게 잡았다.
 const SLOTS = [
-  { x: 108, y: -128, s: 0.4, r: 6 },
-  { x: -104, y: 112, s: 0.42, r: 5 },
-  { x: 0, y: -6, s: 0.5, r: 2 },
-  { x: -112, y: -118, s: 0.44, r: -7 },
-  { x: 110, y: 104, s: 0.46, r: -5 },
+  { x: 100, y: -98, s: 0.58, r: 6 },
+  { x: -98, y: 94, s: 0.6, r: 5 },
+  { x: 0, y: -4, s: 0.66, r: 2 },
+  { x: -102, y: -96, s: 0.6, r: -6 },
+  { x: 100, y: 96, s: 0.62, r: -5 },
 ];
+// 무대 크기. 화면이 이보다 좁거나 낮으면 무대 전체를 같은 비율로 줄여서 카드가 화면 밖으로 나가지 않게 한다.
+// 실제 폰(Safari 주소창이 있으면 높이 약 660px)에서는 높이가 먼저 모자라서, 위아래 카드를 조금 겹쳐 무대를 낮게 잡았다.
+const STAGE_W = 390;
+const STAGE_H = 448;
+const STAGE_GAP = 8; // 화면 양옆에 남기는 여백
 
 // 전체 빠르기. 1이 처음 만든 박자이고, 0.5면 모든 것이 절반 속도로 흐른다.
 // 장면의 길이만이 아니라 전환·떠오름·둥실거림·고리까지 같은 비율로 늘려서, 빨라지고 느려지는 곡선의 모양이 그대로 유지된다.
@@ -21,7 +28,9 @@ const SPEED = 0.5;
 const ms = (base: number) => Math.round(base / SPEED);
 
 const ENTER_MS = ms(1300); // 다섯 장이 떠오르고 나서 첫 장을 들여다보기까지
-const FOCUS_MS = ms(380); // 한 장을 들여다보는 시간
+// 카드는 아래 게이지가 다 줄어드는 순간 빠진다(전에는 들여다본 지 0.76초 만에 빠져서 게이지와 따로 놀았다).
+// 빠지기 시작하고 이만큼 뒤에 다음 카드를 들여다본다. 앞 카드가 반쯤 옅어진 뒤라 두 움직임이 겹쳐 보이지 않는다.
+const NEXT_GAP_MS = ms(180);
 // 중-7(QA 11/27, 우현 #27 "탈락 이유가 너무 빨리 지나가서 못 읽어요"):
 // 전에는 한 장에 1.4초로 모두 같았다. 이제 뺀 이유의 길이에 맞춰 읽을 시간을 준다.
 // 한글을 소리 내지 않고 읽는 속도를 1초에 15자 안팎으로 보고(1자 ≈ 70ms), 눈이 문장을 찾는 시간 1.2초를 더한다.
@@ -38,6 +47,10 @@ const RISE_MS = ms(1000); // 카드 한 장이 서서히 나타나는 시간
 const RISE_GAP_MS = ms(120); // 카드 사이의 떠오름 간격
 // 나타날 때는 처음에 확 밝아지지 않도록 완만한 곡선을 쓴다 (ease-out-expo는 앞 20% 구간에서 이미 대부분 나타난다)
 const RISE_EASE = "cubic-bezier(0.33, 0, 0.4, 1)";
+// 빠지는 카드가 흐려지는 곡선: 처음부터 바로 옅어지기 시작한다.
+// 전에는 움직임과 같은 나감 곡선을 써서 0.8초 가까이 선명하다가 끝에서 툭 사라졌다.
+const FADE_EASE = "cubic-bezier(0.2, 0.6, 0.35, 1)";
+const FADE_MS = Math.round(SHIFT_MS * 0.85); // 바깥으로 빨리 밀려나는 끝부분 전에 이미 거의 사라져 있게
 const REASON_MS = ms(350); // 뺀 이유가 떠오르는 시간
 const TONE_MS = ms(500); // 문구 색·그림자가 바뀌는 시간
 const BURST_MS = ms(1000); // 확정 고리가 퍼지는 시간
@@ -49,13 +62,28 @@ type Props = {
 };
 
 // 고르는 과정 연출: 후보 다섯 장이 한꺼번에 떠올라 둥실거리고, 한 장씩 들여다본 뒤 빠진다.
-// 남은 한 장이 가운데로 와서 커지며 확정된다. 뺀 이유를 읽을 시간을 주면서 전체가 약 11.7초에서 약 17초로 늘었다.
+// 남은 한 장이 가운데로 와서 커지며 확정된다. 뺀 이유를 읽을 시간을 주면서 전체가 약 11.7초에서 약 18초로 늘었다.
 // 그래서 아래에 "결과 바로 볼게요"를 두어, 기다리기 싫은 사람은 언제든 결과로 넘어갈 수 있다.
 export default function Picking({ lineup, onDone }: Props) {
   const rejects = lineup.length - 1;
   const [focus, setFocus] = useState(-1); // 지금 들여다보는 카드
   const [out, setOut] = useState(0); // 빠진 카드 수 (앞에서부터)
   const [stage, setStage] = useState<"floating" | "moving" | "chosen">("floating");
+  // 무대가 들어갈 자리를 재서 줄일 비율을 정한다(넓으면 1, 360px 폰이면 약 0.88)
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState(1);
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    const measure = () => {
+      const { width, height } = box.getBoundingClientRect();
+      if (width > 0 && height > 0) setFit(Math.min(1, (width - STAGE_GAP * 2) / STAGE_W, height / STAGE_H));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     const timers: number[] = [];
@@ -63,11 +91,12 @@ export default function Picking({ lineup, onDone }: Props) {
     let t = ENTER_MS;
     for (let i = 0; i < rejects; i++) {
       const start = t;
+      const read = readMs(lineup[i].skipReason); // 게이지 길이와 같은 값
       at(start, () => setFocus(i));
-      at(start + FOCUS_MS, () => setOut(i + 1));
-      t += readMs(lineup[i].skipReason); // 이유를 다 읽을 때까지 다음 카드로 넘어가지 않는다
+      at(start + read, () => setOut(i + 1)); // 게이지가 끝나면 빠진다
+      t += read + NEXT_GAP_MS;
     }
-    const end = t;
+    const end = t; // 마지막 카드도 같은 박자로: 빠지기 시작하고 NEXT_GAP_MS 뒤에 남은 한 장이 움직인다
     at(end, () => {
       setFocus(-1);
       setStage("moving");
@@ -80,7 +109,7 @@ export default function Picking({ lineup, onDone }: Props) {
   const reason = focus >= 0 ? lineup[focus] : null;
 
   return (
-    <div className="flex flex-1 flex-col items-center px-4 pb-6">
+    <div className="flex flex-1 flex-col items-center px-4 pb-2">
       {/* 스크린리더에는 카드마다 읽지 않고 진행 문구만 알린다 */}
       <p
         role="status"
@@ -90,13 +119,23 @@ export default function Picking({ lineup, onDone }: Props) {
         {stage === "chosen" ? "한 편 골랐어요" : `후보 ${lineup.length}편을 비교하고 있어요…`}
       </p>
 
-      {/* 자리 좌표가 390px 기준이라 폭을 고정한다. 가운데 정렬은 부모(items-center)가 맡는다 */}
-      <div aria-hidden className="relative mt-2 h-[440px] w-[390px] shrink-0">
+      {/* 남은 높이를 모두 무대 자리로 쓴다. 양옆 여백(px-4)까지 써서 카드가 조금이라도 더 크게 보이게 한다.
+          무대는 자리 좌표가 390×480 기준이라 크기를 고정하고, 자리보다 크면 통째로 줄인다(fit) */}
+      <div ref={boxRef} aria-hidden className="relative -mx-4 mt-2 min-h-[300px] w-[calc(100%+2rem)] flex-1">
+        <div
+          className="absolute left-1/2 top-1/2"
+          style={{ width: STAGE_W, height: STAGE_H, transform: `translate(-50%, -50%) scale(${fit})` }}
+        >
         {lineup.map((movie, i) => {
           const slot = SLOTS[i % SLOTS.length];
           const isPick = i === lineup.length - 1;
           const gone = i < out;
           const focused = i === focus && !gone;
+          // 방금 빠지기 시작한 카드. 다 사라질 때까지 맨 앞에 둔다.
+          // 겹치는 순서(z-index)는 애니메이션이 안 돼서, 바로 뒤로 보내면 가려 있던 옆 카드가 한 프레임에 툭 튀어나온다.
+          // 앞에 둔 채로 옅어지면 옆 카드가 서서히 드러난다.
+          // 다음 카드를 들여다보기 시작해도 다른 카드들보다는 앞에 둔다. 새로 들여다보는 카드만 그 위로 온다
+          const leaving = i === out - 1;
           const centered = isPick && stage !== "floating";
 
           // 빠지는 카드는 떠 있던 방향으로 조금 더 밀려나며 작아지고 흐려진다
@@ -113,10 +152,11 @@ export default function Picking({ lineup, onDone }: Props) {
                 transform: `translate(-50%, -50%) translate(${x}px, ${y}px) rotate(${rotate}deg) scale(${scale})`,
                 opacity: gone ? 0 : 1,
                 filter: gone ? "blur(6px)" : "none",
-                zIndex: centered ? 3 : focused ? 2 : 1,
-                transitionDuration: `${centered ? MOVE_MS : SHIFT_MS}ms`,
-                // 빠지는 카드는 나가는 곡선, 커지거나 가운데로 오는 카드는 잔향 곡선
-                transitionTimingFunction: gone ? "var(--ease-exit)" : "var(--ease-linger)",
+                zIndex: centered ? 4 : focused ? 3 : leaving ? 2 : 1,
+                // 순서: transform, opacity, filter
+                transitionDuration: centered ? `${MOVE_MS}ms` : gone ? `${SHIFT_MS}ms, ${FADE_MS}ms, ${FADE_MS}ms` : `${SHIFT_MS}ms`,
+                // 빠지는 카드: 움직임은 나감 곡선, 옅어짐·흐림은 처음부터 부드럽게. 커지거나 가운데로 오는 카드는 잔향 곡선
+                transitionTimingFunction: gone ? `var(--ease-exit), ${FADE_EASE}, ${FADE_EASE}` : "var(--ease-linger)",
               }}
             >
               {/* 차례로 떠오른 뒤 카드마다 다른 박자로 둥실거린다. 확정되면 제자리에 멈춘다 */}
@@ -142,6 +182,7 @@ export default function Picking({ lineup, onDone }: Props) {
             </div>
           );
         })}
+        </div>
       </div>
 
       {/* 뺀 이유: 들여다보는 카드가 바뀔 때마다 떠오른다. 자리를 남겨 두어 문구가 바뀌어도 화면이 밀리지 않는다.
@@ -161,11 +202,15 @@ export default function Picking({ lineup, onDone }: Props) {
       </div>
 
       {/* 연출이 길어진 만큼, 기다리기 싫으면 바로 결과로 갈 수 있다. 뺀 이유는 결과 화면 "다른 후보도 고민했어요"에서 다시 볼 수 있다 */}
-      {stage === "floating" && (
-        <button type="button" onClick={onDone} className="mt-auto min-h-11 cursor-pointer px-3 text-xs text-ink-muted underline underline-offset-4 hover:text-ink">
-          결과 바로 볼게요
-        </button>
-      )}
+      {/* 버튼이 사라져도 자리는 남겨 둔다. 자리가 빠지면 무대가 커지면서 카드가 한 번 튀어 보인다 */}
+      <button
+        type="button"
+        onClick={onDone}
+        disabled={stage !== "floating"}
+        className={`min-h-11 cursor-pointer px-3 text-xs text-ink-muted underline underline-offset-4 hover:text-ink ${stage === "floating" ? "" : "invisible"}`}
+      >
+        결과 바로 볼게요
+      </button>
     </div>
   );
 }
