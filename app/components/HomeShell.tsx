@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
-import { ArrowRight, RotateCw } from "lucide-react";
+import { ArrowRight, CircleAlert, RotateCw } from "lucide-react";
 import { EMOTION_DIRECTIONS, EMOTIONS, type DirectionId, type EmotionId, type OttId, type Provider, type RecommendSuccess, type Reject } from "@/types/api";
 import { copy } from "@/content/copy";
 import { requestEmotion, requestRecommend, warm, type ClientError } from "@/lib/client/api";
@@ -29,6 +29,8 @@ type Choice = { emotion: EmotionId; direction: DirectionId };
 type Step = { kind: "emotion"; skipCrisisCheck?: boolean } | { kind: "recommend"; choice: Choice; emotionWaitMs: number };
 
 const INPUT_MAX = 300; // 서버도 같은 값으로 거절한다 (invalid_input)
+// 하-1(QA 11/27 "300자를 넘기면 안내 없이 잘려요"): 이만큼 남았을 때부터 입력창 아래에 글자 수를 보여 준다 (v1 시안 값)
+const INPUT_COUNT_FROM = INPUT_MAX - 50;
 const LEAVE_MS = 150; // 화면이 바뀔 때 나가는 내용이 흐려지는 시간
 const MIN_READING_MS = 1500; // 응답이 빨라도 읽는 장면은 이만큼 보여 준다 (v1 시안 값)
 const MIN_FINDING_MS = 700; // 다시 추천받기에서 문구가 번쩍 지나가지 않게 하는 최소 시간
@@ -484,6 +486,8 @@ export default function HomeShell() {
                         setDraft(e.target.value);
                       }}
                       maxLength={INPUT_MAX}
+                      aria-invalid={draft.length >= INPUT_MAX ? true : undefined}
+                      aria-describedby={draft.length >= INPUT_MAX ? "input-limit" : undefined}
                       placeholder={copy.input.placeholder}
                       enterKeyHint="send"
                       autoComplete="off"
@@ -499,6 +503,23 @@ export default function HomeShell() {
                     <ArrowRight size={18} aria-hidden />
                   </button>
                 </form>
+                {/* 하-1 입력창 아래 안내 (v1 시안): 250자부터 글자 수가 보이고, 300자를 다 채우면 더 들어가지 않는 이유를 알려 준다.
+                    자리를 미리 잡아 두지 않고 뜰 때만 한 줄이 생긴다. 글자를 칠 때마다 보이는 곳이라 움직임은 넣지 않는다 */}
+                {draft.length >= INPUT_COUNT_FROM && (
+                  <div className="flex items-start justify-between gap-3 px-2">
+                    <p id="input-limit" role="alert" className="flex items-center gap-1.5 text-left text-sm text-danger">
+                      {draft.length >= INPUT_MAX && (
+                        <>
+                          <CircleAlert size={14} aria-hidden className="shrink-0" />
+                          {copy.input.tooLong}
+                        </>
+                      )}
+                    </p>
+                    <p className={`shrink-0 text-xs tabular-nums ${draft.length >= INPUT_MAX ? "text-danger" : "text-ink-muted"}`}>
+                      {draft.length} / {INPUT_MAX}
+                    </p>
+                  </div>
+                )}
                 <p className="mt-1 text-center text-[11px] leading-relaxed text-ink-muted">{copy.input.privacy}</p>
               </div>
             </>
