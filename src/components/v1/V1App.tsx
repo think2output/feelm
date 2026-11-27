@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { ArrowRight, Check, CircleAlert, Pencil, Phone, RotateCw } from "lucide-react";
+import { ArrowRight, Check, CircleAlert, Pencil, RotateCw } from "lucide-react";
 import Orb, { type OrbState } from "@/components/Orb";
 import BottomNav, { SideNav, type Tab } from "@/components/v1/BottomNav";
 import Picking from "@/components/v1/Picking";
@@ -83,7 +83,6 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
   const timer = useRef<number | undefined>(undefined);
   const slowTimer = useRef<number | undefined>(undefined);
   const [slow, setSlow] = useState(false); // 찾는 중이 길어졌는지
-  const [called, setCalled] = useState(false); // 시안에서 전화 버튼을 눌렀는지 (실제로 걸지는 않는다)
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const feedbackOpener = useRef<HTMLElement | null>(null); // 폼을 닫으면 포커스를 돌려줄 버튼
   const [leaving, setLeaving] = useState(false);
@@ -132,7 +131,6 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
       setDraft("");
       setShown([]);
       setPickId(CANDIDATES[0].id);
-      setCalled(false);
       // 위기 표현이면 영화보다 상담 안내가 먼저다. "영화 추천 계속 볼게요"를 누르면 평소 흐름으로 이어진다
       if (isCrisis(value)) setPhase("crisis");
       else startReading();
@@ -469,21 +467,13 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
                 </p>
 
                 <div className="rise mt-8 flex w-full flex-col items-center gap-3" style={{ "--rise-delay": "0.16s" } as React.CSSProperties}>
-                  {/* Figma "109에 전화하기"(358×56, 앰버, 전화 아이콘 18 + 글자 16 굵게)를 폰과 PC 모두 같은 모양으로 쓴다 */}
-                  <a
-                    href="tel:109"
-                    onClick={(e) => {
-                      e.preventDefault(); // 시안에서는 실제로 걸지 않는다
-                      setCalled(true);
-                    }}
-                    className="press flex min-h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-amber text-base font-semibold text-black hover:bg-amber-soft"
-                  >
-                    <Phone size={18} aria-hidden />
-                    {CRISIS.call}
-                  </a>
-                  <p role="status" className="min-h-4 text-[11px] text-ink-muted">
-                    {called ? "시안에서는 전화가 걸리지 않아요." : ""}
-                  </p>
+                  {/* PRD 1.10.4: 109는 번호만 안내한다(폰·PC 모두 전화 걸기 버튼 없음).
+                      누를 수 있는 것처럼 보이지 않게 버튼 모양(채운 앰버·둥근 알약)을 버리고, 테두리만 있는 안내 칸에 번호를 크게 둔다.
+                      앰버는 번호 글자에만 써서 눈은 번호로 먼저 가게 한다 */}
+                  <div className="flex w-full flex-col items-center gap-1 rounded-2xl border border-line bg-surface/70 px-4 py-4">
+                    <span className="text-sm text-ink-muted">{CRISIS.lineName}</span>
+                    <span className="font-serif text-4xl font-semibold leading-tight tracking-wide text-amber-soft">{CRISIS.lineNumber}</span>
+                  </div>
                 </div>
 
                 {/* 이어가기는 눈에 덜 띄는 조용한 칩(Figma: 글자 ink-muted, 테두리 line) */}
