@@ -1,0 +1,223 @@
+// 서버(동훈)와 화면(민주)의 약속: API 요청·응답 모양, 오류 코드, OTT ID, GA 이벤트 이름.
+// 2026-11-25 동훈·민주 협의 결과 기준. 11/26 PRD 1.10(첫 배포 = 공개 버전)에 맞춰
+// 감정 읽기(/api/emotion)와 방향을 받는 추천 요청, "19" 배지 칸을 추가했다.
+// - 데이터 칸 이름은 snake_case (C6)
+// - 이미지는 TMDB 경로(`/abc.jpg`)만 보내고, 화면이 크기에 맞춰 주소 앞부분을 붙임 (C7)
+// - 화면 문구는 보내지 않음. 서버는 코드값만, 문장은 AI가 만든 것(말 걸기·추천 이유)만 보냄
+
+// ── 오류 코드 (모든 API 공통) ──────────────────────────────
+// 서버는 오류일 때도 항상 JSON `{ ok: false, error }`를 보냄. 화면은 HTTP 상태가 아니라 이 값으로 판단 (D2).
+export type ApiError =
+  | 'invalid_input'    // 빈 입력·300자 초과 (400)
+  | 'rate_limited'     // IP당 분당 20회·하루 100회 초과 (429)
+  | 'daily_cap'        // 서비스 전체 하루 상한 (429)
+  | 'budget_exhausted' // OpenAI 충전금 소진 (503)
+  | 'timeout'          // 서버 15초 초과 (504)
+  | 'ai_invalid'       // AI 응답 형식 오류, 1회 재시도 후에도 (502)
+  | 'no_provider';     // 국내 OTT에 볼 수 있는 곳이 없음 (200)
+
+export type ErrorResponse = { ok: false; error: ApiError };
+
+// ── OTT ID (B2: 영어 ID로 주고받음, TMDB 숫자와 바꾸는 표는 서버가 가짐) ──
+export type OttId = 'netflix' | 'tving' | 'coupang' | 'disney' | 'wavve' | 'watcha';
+
+// ── 감정·방향 ID (태오 시트 "FEELM 감정·방향 값 목록" 2026-11-25 기준) ──
+// 영어 값은 서버·화면·GA가 주고받는 값이라 철자를 시트와 똑같이 유지한다.
+// 한글(감정 이름·"지금 마음이 ○○" 문구·방향 칩 문구)은 content/copy.ts에 이 ID를 열쇠로 둔다.
+export const EMOTIONS = ['sad', 'tired', 'anxious', 'angry', 'lonely', 'listless', 'excited', 'happy'] as const;
+export type EmotionId = (typeof EMOTIONS)[number];
+
+// GA direction 값. comfort·thrill은 감정마다 칩 문구가 다르지만 GA에선 하나로 묶고,
+// 필요하면 함께 보내는 emotion으로 나눠 본다(서영 확인). AI에도 감정을 같이 넘겨 뜻을 구분한다.
+export const DIRECTIONS = ['cry', 'comfort', 'shift', 'stay', 'rest', 'energy', 'laugh', 'thrill', 'vent', 'think'] as const;
+export type DirectionId = (typeof DIRECTIONS)[number];
+
+// 감정별 방향 칩(화면에 보이는 순서) + "그냥 골라 주세요"이고 AI 짐작도 없을 때 쓰는 기본 방향
+export const EMOTION_DIRECTIONS: Record<EmotionId, { options: DirectionId[]; default: DirectionId }> = {
+  sad:      { options: ['cry', 'comfort', 'shift', 'stay'], default: 'comfort' },
+  tired:    { options: ['rest', 'energy', 'laugh'],         default: 'rest' },
+  anxious:  { options: ['comfort', 'thrill', 'energy'],     default: 'comfort' },
+  angry:    { options: ['vent', 'laugh', 'comfort'],        default: 'vent' },
+  lonely:   { options: ['comfort', 'cry', 'laugh', 'stay'], default: 'comfort' },
+  listless: { options: ['rest', 'energy', 'thrill'],        default: 'rest' },
+  excited:  { options: ['stay', 'thrill', 'laugh'],         default: 'stay' },
+  happy:    { options: ['thrill', 'laugh', 'think'],        default: 'thrill' },
+};
+
+// ── v0 추천 요청: POST /api/recommend ─────────────────────
+export type RecommendRequestV0 = {
+  text: string;                // 사용자 문장 1~300자. 칩을 눌렀으면 칩 문장 (서버·DB·GA에 저장하지 않음)
+  chip_id?: string;            // 예시 칩을 눌러 보냈을 때만 (B1, 예: 'chip_3')
+  my_ott: OttId[];             // 빈 배열 = "상관없어요". v0는 받기만 하고 거르지 않음 (A2, 필터는 v1)
+  skip_crisis_check?: boolean; // 위기 안내에서 "영화 추천 계속 볼게요"를 누른 뒤 같은 문장으로 다시 보낼 때 (B3)
+};
+
+// ── 결과 화면 영화 정보 (C1·C2·C4) ──────────────────────────
+export type Movie = {
+  id: number;                  // TMDB 영화 ID (GA movie_id)
+  title: string;               // 한국어 제목
+  original_title: string;
+  year: number;                // 개봉 연도
+  poster_path: string;         // TMDB 이미지 경로. 포스터 없는 영화는 서버가 미리 뺌
+  overview: string;            // 줄거리 (한국어가 없으면 영어 그대로)
+  runtime: number | null;      // 분. 모르면 null → 화면이 칸 숨김 (C5)
+  rating: number | null;       // TMDB 평점. 평가 수가 적으면 null → 화면이 칸 숨김 (C5)
+  vote_count: number;          // 평가한 사람 수
+  genres: string[];            // 한국어 장르 이름
+  still_paths: string[];       // 스틸컷 TMDB 이미지 경로. 없으면 빈 배열
+  // 관객 반응 0~3줄 (PRD 1.10.6). 유튜브 리뷰 댓글을 AI가 미리 요약한 문장, 한 줄 40자 안(서버가 지킴).
+  // 원문 인용·스포일러 없음. 칸이 없거나 빈 배열이면 화면이 칸 숨김 (목록 밖 영화·수집 전 영화)
+  audience_notes?: string[];
+};
+
+// 볼 수 있는 곳 (C3: OTT 이름 + 로고 + 보러 가기)
+export type Provider = {
+  id: OttId;
+  name: string;                // OTT 이름 (TMDB 표기)
+  logo_path: string;           // TMDB 로고 이미지 경로
+  url: string;                 // 보러 가기 주소. 서버가 정해진 OTT 주소 형식 안에서만 만듦
+  link_type: 'play' | 'search' | 'detail' | 'tmdb'; // GA ott_click의 link_type
+  is_my_ott: boolean;
+};
+
+// ── v0 추천 응답 ──────────────────────────────────────────
+export type RecommendSuccessV0 = {
+  ok: true;
+  crisis?: false;
+  recommendation_id: string;
+  emotion: EmotionId;          // AI가 짐작한 감정 (GA용)
+  message: string;             // 말 걸기 (AI 문장)
+  movie: Movie & {
+    reason: string;            // 추천 이유 (AI 문장)
+    providers: Provider[];
+  };
+  meta: {                      // 서버만 아는 값. 화면이 GA로 그대로 보냄 (E1)
+    latency_ms: number;
+    cold_start: boolean;
+    on_my_ott: boolean;
+  };
+};
+
+// 위기 표현일 때: 영화 정보 없이 이것만 보냄. 화면은 바로 상담 안내(109) 화면으로 감 (D4 v0)
+export type CrisisResponse = { ok: true; crisis: true };
+
+export type RecommendResponseV0 = RecommendSuccessV0 | CrisisResponse | ErrorResponse;
+
+// ══ 첫 배포(공개 버전) API ══════════════════════════════════
+// 위 V0 모양은 화면·서버가 아래 모양으로 옮기는 동안만 남겨 둔다(지금 코드가 바로 깨지지 않게).
+// 둘 다 옮기면 V0 타입은 작은 PR로 지운다.
+//
+// 흐름: 한 줄 입력 → ① POST /api/emotion (감정 읽기) → 화면이 방향 칩을 보여줌
+//       → 사용자가 칩 선택 → ② POST /api/recommend (방향을 붙여 추천)
+
+// ── ① 감정 읽기 요청: POST /api/emotion ────────────────────
+export type EmotionRequest = {
+  text: string;                // 사용자 문장 1~300자. 칩을 눌렀으면 칩 문장 (서버·DB·GA에 저장하지 않음)
+  chip_id?: string;            // 예시 칩을 눌러 보냈을 때만
+  skip_crisis_check?: boolean; // 위기 안내에서 "영화 추천 계속 볼게요"를 누른 뒤 같은 문장으로 다시 보낼 때
+};
+
+// ── ① 감정 읽기 응답 ──────────────────────────────────────
+export type EmotionSuccess = {
+  ok: true;
+  crisis?: false;
+  // null = 4초 안에 못 읽음(시간 초과·AI 오류). 화면은 "한 번만 골라 줄래?"와 감정 목록 칩을 보여주고,
+  // 사용자가 고른 감정으로 방향 칩을 이어서 보여준다 (설계 문서 "시간 예산").
+  emotion: EmotionId | null;
+  // AI가 문장에서 짐작한 방향. 항상 EMOTION_DIRECTIONS[emotion].options 안의 값이고, 없으면 null.
+  // 화면은 이 칩을 미리 강조한다. emotion이 null이면 이것도 null.
+  direction_guess: DirectionId | null;
+  // 사용자 문장에 실제로 들어 있는 감정 단어(밑줄 표시용). 서버가 문장에 있는지 확인한 것만 보냄. 없으면 빈 배열
+  keywords: string[];
+};
+
+export type EmotionResponse = EmotionSuccess | CrisisResponse | ErrorResponse;
+
+// ── ② 추천 요청: POST /api/recommend ──────────────────────
+// 위기 확인은 ①에서 끝났으므로 ②에서는 다시 하지 않는다.
+export type RecommendRequest = {
+  text: string;                // ①과 같은 문장 (저장하지 않음)
+  chip_id?: string;
+  my_ott: OttId[];             // 빈 배열 = "상관없어요". 첫 배포부터 서버가 이 OTT로 거름
+  emotion: EmotionId;          // ①의 emotion, 또는 ①이 null이라 사용자가 직접 고른 감정
+  // 사용자가 고른 방향. "그냥 골라 주세요"면 화면이 direction_guess ?? EMOTION_DIRECTIONS[emotion].default를 넣어 보냄
+  direction: DirectionId;
+  // 이 브라우저에서 최근 추천받은 영화(최근 것부터 최대 20편). 서버가 이 영화들을 빼고 고른다.
+  // 화면이 localStorage에 기억해 두었다가 보냄. 로그인이 없어 브라우저 단위. 없거나 빈 배열이면 빼지 않음
+  seen?: SeenMovie[];
+  // 이 브라우저에서 "이 영화 제외하기"(싫어요)를 누른 영화(최근 것부터 최대 50편, 설계 문서 "싫어요한 영화는 다시 안 뜨게 하기").
+  // 서버가 추천 1편과 rejects 모두에서 빼고, AI에게도 후보로 내지 말라고 알린다.
+  // seen과 따로 두는 이유: 보관 편수가 다르고(20편/50편), 싫어요로 뺀 수(excluded_count)를 따로 세야 해서.
+  // 화면이 seen과 같은 방식으로 localStorage에 기억해 두었다가 보냄. 없거나 빈 배열이면 빼지 않음
+  disliked?: SeenMovie[];
+};
+
+export type SeenMovie = { id: number; title: string }; // id: TMDB 영화 ID(movie.id), title: 한국어 제목(movie.title)
+export const MAX_SEEN = 20;
+export const MAX_DISLIKED = 50;
+
+// ── ② 추천 응답 ───────────────────────────────────────────
+export type RecommendSuccess = {
+  ok: true;
+  recommendation_id: string;
+  emotion: EmotionId;          // 요청의 emotion 그대로 (GA용)
+  direction: DirectionId;      // 요청의 direction 그대로 (GA용)
+  message: string;             // 말 걸기 (AI 문장, 고른 방향을 반영)
+  movie: Movie & {
+    reason: string;            // 추천 이유 (AI 문장)
+    providers: Provider[];
+    // 한국 등급이 청소년관람불가면 true → 화면이 제목 옆에 "19" 배지. 등급 정보가 없으면 false.
+    // TMDB의 adult(성인물)와는 다른 값이다. 성인물은 서버가 후보에서 아예 뺀다.
+    adult_only: boolean;
+  };
+  // 고르는 과정 연출에서 "빠지는 후보"로 지나가는 영화 0~4편 (민주 답변 11/26).
+  // 추천작은 서버가 미리 뺀다. 0편이면 화면이 연출을 건너뛴다.
+  // 화면 테스트의 가짜 응답이 바로 깨지지 않게 선택 칸(?)으로 둔다. 서버는 항상 배열로 보낸다.
+  rejects?: Reject[];
+  meta: {                      // 서버만 아는 값. 화면이 GA로 그대로 보냄
+    latency_ms: number;
+    cold_start: boolean;
+    on_my_ott: boolean;
+    // 싫어요 목록(disliked) 때문에 뺀 AI 후보 수 → GA recommend_success의 excluded_count (설계 문서 Tracking 표).
+    // 화면 테스트의 가짜 응답이 깨지지 않게 선택 칸(?)으로 둔다. 서버는 항상 숫자로 보낸다(없으면 0).
+    excluded_count?: number;
+  };
+};
+
+export type Reject = {
+  id: number;                  // TMDB 영화 ID (추천작과 겹치는지 확인용)
+  title: string;               // 한국어 제목
+  poster_path: string;         // TMDB 이미지 경로 (화면이 주소 앞부분을 붙임, 배경색도 화면이 포스터에서 뽑음)
+  reason: string;              // 이번에 뺀 이유 (AI 문장)
+};
+
+export type RecommendResponse = RecommendSuccess | ErrorResponse;
+
+// ── 서버 깨우기: GET /api/warm ────────────────────────────
+// 첫 화면이 열릴 때 1번 부름. 응답은 기다리지 않아도 됨.
+export type WarmResponse = { ok: true };
+
+// ── GA 이벤트 이름 (E2, 설계 문서 Tracking 표 기준. 서영 초안 확정 시 맞춤) ──
+export const GA_EVENTS = [
+  'ott_select',
+  'input_start',
+  'chip_click',
+  'recommend_request',
+  'direction_shown',
+  'direction_select',
+  'emotion_retry',
+  'recommend_success',
+  'recommend_error',
+  'result_view',
+  'candidates_expand',
+  'ott_click',
+  'feedback_like',
+  'feedback_dislike',
+  'retry_click',
+  'opinion_click',     // "의견 남기기" 버튼 클릭. 같이 보내는 값 없음 (측정 계획서 v0.2 4-6)
+  'watched_click',
+  'review_prompt_shown',
+  'review_submit',
+  // crisis_shown은 일부러 뺌: 위기 안내는 GA로 보내지 않고 서버가 날짜별 횟수만 센다 (설계 문서 1.10.2)
+] as const;
+export type GaEvent = (typeof GA_EVENTS)[number];

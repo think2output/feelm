@@ -1,0 +1,325 @@
+"use client";
+
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { Ban, ChevronDown, ChevronRight, MessageCircle, RefreshCw, Star, ThumbsUp } from "lucide-react";
+import type { Provider, RecommendSuccess } from "@/types/api";
+import { copy } from "@/content/copy";
+import FeelCard from "./FeelCard";
+import OpinionDialog, { OpinionFields } from "./OpinionDialog";
+import Orb from "./Orb";
+import WatchRow from "./WatchRow";
+
+type Props = {
+  result: RecommendSuccess;
+  /** 사용자가 내 OTT를 1개 이상 골랐는지. "상관없어요"(안 고름)면 false */
+  hasMyOtt: boolean;
+  onGo: (provider: Provider) => void;
+  onRetry: () => void;
+  /** 좋아요·싫어요를 눌렀을 때 (GA feedback_like / feedback_dislike) */
+  onFeedback: (kind: Feedback) => void;
+  /** 고민했던 후보: 고르는 과정 연출에 나온 후보 그대로 0~4편 (HomeShell). 한 편도 없으면 칸이 나오지 않는다 */
+  considered?: Considered[];
+  /** 고민했던 후보를 펼쳤을 때 (GA candidates_expand) */
+  onExpand?: () => void;
+  /** "의견 남기기"를 눌렀을 때 (GA opinion_click) */
+  onOpinion: () => void;
+};
+
+export type Feedback = "like" | "dislike";
+export type Considered = { title: string; reason: string };
+
+// 반응 카드 버튼: 아이콘이 위, 글자가 아래
+const card = "home-press flex min-h-[68px] flex-col items-center justify-center gap-2 rounded-2xl border px-1 py-3 text-center text-[13px] font-medium leading-tight";
+const cardOff = "cursor-pointer border-white/15 text-ink hover:border-amber/50 hover:text-amber-soft";
+const cardOn = "border-amber bg-amber/10 text-amber-soft"; // 방금 고른 반응
+const cardDim = "border-white/10 text-ink-muted opacity-50"; // 고르지 않은 쪽
+
+const WIDE = "(min-width: 1024px)"; // 넓은 화면 배치가 시작되는 폭 (Tailwind lg)
+const MIN_VOTES = 100; // 평가한 사람이 이보다 적으면 평점을 숨긴다 (설계 문서 화면 3)
+const delay = (s: number) => ({ "--rise-delay": `${s}s` }) as CSSProperties;
+const dot = (
+  <span aria-hidden className="text-white/40">
+    ·
+  </span>
+);
+
+// "1.8만", "3,200"처럼 평가한 사람 수를 읽기 쉽게 줄인다
+function formatVotes(n: number) {
+  if (n >= 10_000) return `${(n / 10_000).toFixed(1).replace(/\.0$/, "")}${copy.result.tenThousand}`;
+  return n.toLocaleString("ko-KR");
+}
+
+// 결과 (딱 1편, v1 시안의 배치). 믿을 근거를 먼저 보여 주고 보러 가기는 그 바로 아래에 둔다.
+// 폰: 말 걸기 → 카드(제목 + 평점·상영시간·장르) → 볼 수 있는 곳(밀어서 고르는 보러 가기) → 고른 이유·줄거리·관객 반응 → 다시 추천받기
+// 넓은 화면(1024px~): 왼쪽에 카드와 보러 가기, 오른쪽에 고른 이유부터 나머지.
+// 평점·상영시간은 없을 수 있다. 없으면 그 자리만 빠지고 배치는 그대로다.
+// 그 아래: 고민했던 후보(접어 둠) → 좋아요·싫어요.
+// 관객 반응("먼저 본 사람들")은 서버가 줄 때만(1~3줄) 줄거리 아래에 나온다. 없으면 칸 전체가 빠진다 (PRD 1.10.6).
+export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, considered = [], onExpand, onOpinion }: Props) {
+  const [open, setOpen] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  // 서비스 의견 남기기 (v1 시안): 폰과 좁은 화면은 아래에서 시트가 올라오고, 넓은 화면(1024px~)은 버튼 자리에서 폼이 펼쳐진다
+  const [opinion, setOpinion] = useState<"closed" | "sheet" | "inline">("closed");
+  const [opinionKey, setOpinionKey] = useState(0); // 열 때마다 올린다. 닫았다 다시 열면 빈 폼으로 시작한다
+  const inlineOpen = opinion === "inline";
+  const opinionTrigger = useRef<HTMLButtonElement>(null);
+  const opinionSection = useRef<HTMLElement>(null);
+  const inlineUsed = useRef(false);
+  const m = result.movie;
+  const notes = m.audience_notes ?? [];
+
+  const openOpinion = (e: MouseEvent<HTMLButtonElement>) => {
+    onOpinion();
+    setOpinionKey((k) => k + 1);
+    // 넓은 화면: 화면을 덮지 않고, 버튼과 같은 자리·같은 층에서 아래로 펼친다
+    setOpinion(window.matchMedia(WIDE).matches ? "inline" : "sheet");
+    e.currentTarget.blur(); // 폼이 펼쳐지면 이 버튼은 접혀 사라진다
+  };
+  const closeOpinion = () => setOpinion("closed");
+
+  // 폼이 펼쳐지면 버튼은 접혀 사라지고 그 자리를 폼이 차지한다. 초점도 같이 옮긴다:
+  // 펼치면 폼으로, 접으면 다시 나타난 버튼으로. (처음 그릴 때는 아무것도 하지 않는다)
+  useEffect(() => {
+    if (inlineOpen) {
+      inlineUsed.current = true;
+      opinionSection.current?.focus({ preventScroll: true });
+    } else if (inlineUsed.current) {
+      inlineUsed.current = false;
+      opinionTrigger.current?.focus({ preventScroll: true });
+    }
+  }, [inlineOpen]);
+
+  // 펼쳐 둔 채로 창을 좁히면 펼침 칸이 사라지므로(넓은 화면 전용) 닫아 둔다. 그러지 않으면 버튼도 폼도 안 보인다
+  useEffect(() => {
+    if (!inlineOpen) return;
+    const mq = window.matchMedia(WIDE);
+    const onChange = () => !mq.matches && setOpinion("closed");
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [inlineOpen]);
+
+  const give = (kind: Feedback) => {
+    setFeedback(kind);
+    onFeedback(kind);
+  };
+  const showRating = m.rating !== null && m.vote_count >= MIN_VOTES;
+  // 내 OTT를 골랐는데 거기에 맞는 영화가 없어서 서버가 다른 OTT의 영화를 준 경우, 이유를 먼저 알린다 (태오님 시안 4c891eb).
+  // "상관없어요"로 넘어온 사람에게는 띄우지 않는다. 볼 수 있는 곳이 여러 곳이면 가운뎃점으로 잇는다: "넷플릭스·티빙"
+  const elsewhere = hasMyOtt && !result.meta.on_my_ott ? m.providers.map((p) => copy.ott.names[p.id]).join("·") : "";
+
+  return (
+    // 넓은 화면의 행: 말 걸기 / 카드 / 보러 가기. 오른쪽 칸(고른 이유~의견)이 길어지면 남는 높이는 마지막 행이 받는다.
+    // 그러지 않으면 의견 칸이 펼쳐질 때 카드 행이 같이 늘어나 왼쪽의 "볼 수 있는 곳"이 아래로 밀린다
+    <div className="flex flex-col pb-6 lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr] lg:items-start lg:gap-x-8 lg:px-4">
+      {/* 말 걸기 (AI가 쓴 문장). 작은 오브가 말하는 것처럼 왼쪽에 둔다 */}
+      <div className="home-rise flex items-start gap-3 px-4 pt-2 lg:col-span-2 lg:px-0">
+        {/* 지난 답변 옆의 오브는 멈춰 있다 (v1 시안). 계속 돌면 글을 읽는 눈을 끌어간다 */}
+        <span className="mt-1 shrink-0">
+          <Orb size={32} state="still" />
+        </span>
+        <p className="font-serif text-lg leading-7">{result.message}</p>
+      </div>
+
+      <div className="mt-4 flex flex-col items-center px-4 lg:col-start-1 lg:px-0">
+        <FeelCard
+          title={m.title}
+          posterPath={m.poster_path}
+          adultOnly={m.adult_only}
+          className="home-chosen [view-transition-name:home-pick]"
+          meta={
+            <p className="flex items-center gap-x-1.5 text-xs leading-5 text-ink">
+              {showRating && (
+                <>
+                  <Star size={13} aria-hidden className="shrink-0 text-amber" fill="currentColor" />
+                  <span className="font-semibold">{m.rating!.toFixed(1)}</span>
+                  <span className="shrink-0 text-white/75">
+                    {copy.result.ratingSource} {formatVotes(m.vote_count)} {copy.result.votesUnit}
+                  </span>
+                  {(m.runtime !== null || m.genres.length > 0) && dot}
+                </>
+              )}
+              {m.runtime !== null && (
+                <>
+                  <span className="shrink-0">
+                    {m.runtime}
+                    {copy.result.runtimeUnit}
+                  </span>
+                  {m.genres.length > 0 && dot}
+                </>
+              )}
+              {/* 한 줄에 들어가는 만큼만: 장르는 대표 하나 */}
+              {m.genres.length > 0 && <span className="truncate">{m.genres[0]}</span>}
+            </p>
+          }
+        />
+      </div>
+
+      <div className="home-rise mt-5 lg:col-start-1" style={delay(0.2)}>
+        {elsewhere && (
+          // 문구 앞뒤 사이에 OTT 이름을 끼운다: "고른 곳엔 없어서, 넷플릭스·티빙에서 볼 수 있는 영화로 찾았어요."
+          <p role="note" className="mx-4 mb-3 text-sm leading-5 text-ink">
+            {copy.result.notOnMyOtt.before}
+            {elsewhere}
+            {copy.result.notOnMyOtt.after}
+          </p>
+        )}
+        <WatchRow providers={m.providers} title={m.title} onGo={onGo} />
+      </div>
+
+      <div className="mt-6 flex flex-col px-4 lg:col-start-2 lg:row-span-2 lg:row-start-2 lg:mt-4 lg:px-0">
+        <dl className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed">
+          <div>
+            <dt className="text-xs font-medium text-amber-soft">{copy.result.reason}</dt>
+            <dd className="mt-1">{m.reason}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-medium text-amber-soft">
+              {copy.result.overview} · {m.year}
+              {copy.result.yearSuffix}
+            </dt>
+            <dd className="mt-1 text-ink-muted">{m.overview}</dd>
+          </div>
+          {/* 관객 반응: 유튜브 리뷰 댓글을 AI가 미리 요약한 문장. 지어낸 후기처럼 보이지 않게, 값이 없으면 제목과 "AI 요약" 표시까지 그리지 않는다.
+              보여 주기만 하는 칸이라 GA 이벤트는 없다 */}
+          {notes.length > 0 && (
+            <div>
+              <dt className="text-xs font-medium text-amber-soft">{copy.result.audienceTitle}</dt>
+              <dd className="mt-1 text-ink-muted">
+                <ul className="flex flex-col gap-1">
+                  {notes.map((note, i) => (
+                    // 점은 첫 줄 가운데 높이에 고정한다. 글이 두 줄로 넘어가도 둘째 줄이 점 아래로 들어가지 않고 글끼리 맞춰진다
+                    <li key={i} className="flex gap-2">
+                      <span aria-hidden className="mt-[9px] size-1 shrink-0 rounded-full bg-ink-muted" />
+                      <span className="min-w-0">{note}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-[11px] leading-normal">{copy.result.audienceSource}</p>
+              </dd>
+            </div>
+          )}
+        </dl>
+
+        {/* 고민했던 후보: 선택지가 아니라 고민의 흔적이라 포스터 없이 제목과 뺀 이유만, 눌러도 바뀌지 않는다 */}
+        {considered.length > 0 && (
+          <div className="mt-3 rounded-2xl border border-line">
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => {
+                if (!open) onExpand?.();
+                setOpen((o) => !o);
+              }}
+              className="flex min-h-12 w-full cursor-pointer items-center justify-between rounded-2xl px-4 text-sm text-ink"
+            >
+              {copy.result.considered}
+              {/* 화살표는 목록이 펼쳐지는 것과 같은 곡선으로 돈다. 따로 놀지 않고 한 동작으로 읽힌다 */}
+              <ChevronDown
+                size={18}
+                aria-hidden
+                className={`text-ink-muted transition-transform duration-500 ease-(--home-ease-linger) motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+              />
+            </button>
+            {/* 펼침: 의견 남기기의 제자리 펼침과 같은 움직임(home.css의 .home-fold)을 쓴다. 높이가 먼저 열리고 글이 조금 늦게 또렷해지며,
+                접을 때는 같은 길로 빨리 접힌다. 전에는 목록이 한 번에 튀어나와 아래 반응 카드가 툭 밀렸다.
+                접혀 있는 동안에는 초점이 들어가지 않고 화면 읽기 프로그램에도 읽히지 않는다 */}
+            <div
+              data-open={open}
+              inert={!open}
+              // 다 펼쳐진 뒤에 목록이 화면 아래로 잘려 있으면 보이는 곳까지만 내려간다
+              onTransitionEnd={(e) => {
+                if (open && e.target === e.currentTarget && e.propertyName === "grid-template-rows") e.currentTarget.scrollIntoView({ block: "nearest", behavior: "smooth" });
+              }}
+              className="home-fold grid scroll-mb-4"
+            >
+              <div className="min-h-0 overflow-hidden">
+                <ul className="flex flex-col gap-3 px-4 pb-4 text-sm leading-relaxed">
+                  {considered.map((c) => (
+                    <li key={c.title}>
+                      <span className="font-medium">〈{c.title}〉</span> <span className="text-ink-muted">{c.reason}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 반응 (시안 2026-11-26): 한 줄 질문 아래에 카드 버튼 셋, 그 아래 서비스 의견 남기기 */}
+        <div className="mt-8 flex flex-col items-center">
+          <p id="react-q" role={feedback ? "status" : undefined} className={`text-sm ${feedback ? "text-amber-soft" : "text-ink-muted"}`}>
+            {feedback ? copy.result.feedback.thanks : copy.result.feedback.label}
+          </p>
+
+          <div role="group" aria-labelledby="react-q" className="mt-3 grid w-full grid-cols-3 gap-2">
+            {/* 추천 만족해요 = 좋아요, 이 영화 제외하기 = 싫어요. 한 번 누르면 고른 쪽만 강조되고 다시 누를 수 없다 */}
+            <button type="button" disabled={feedback !== null} onClick={() => give("like")} className={`${card} ${feedback === "like" ? cardOn : feedback ? cardDim : cardOff}`}>
+              <ThumbsUp size={20} aria-hidden />
+              {copy.result.feedback.like}
+            </button>
+            <button type="button" disabled={feedback !== null} onClick={() => give("dislike")} className={`${card} ${feedback === "dislike" ? cardOn : feedback ? cardDim : cardOff}`}>
+              <Ban size={20} aria-hidden />
+              {copy.result.feedback.dislike}
+            </button>
+            {/* 다른 영화 추천 = 다시 추천받기 (같은 감정·방향으로 다시 요청) */}
+            <button type="button" onClick={onRetry} className={`${card} ${cardOff}`}>
+              <RefreshCw size={20} aria-hidden />
+              {copy.result.retry}
+            </button>
+          </div>
+
+          {/* 서비스 의견 남기기 (v1 시안): 눌렀다는 사실만 GA로 보내고, 쓴 내용은 구글폼으로만 간다.
+              넓은 화면에서 폼이 펼쳐지면 이 글자 버튼은 접혀 사라진다(같은 자리에 폼이 온다). 접혀 있는 동안에는 눌리지도, 초점이 가지도 않는다 */}
+          <div data-open={!inlineOpen} inert={inlineOpen} className="home-fold mt-4 grid">
+            <div className="min-h-0 overflow-hidden">
+              <button
+                ref={opinionTrigger}
+                type="button"
+                onClick={openOpinion}
+                className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-4 text-sm text-ink-muted transition-colors duration-200 hover:text-ink"
+              >
+                <MessageCircle size={16} aria-hidden />
+                {copy.result.opinion}
+                <ChevronRight size={16} aria-hidden />
+              </button>
+            </div>
+          </div>
+
+          {/* 넓은 화면: 제자리 펼침. 높이가 0에서 내용만큼 늘어나며 나타나고, 닫을 때는 같은 길로 접힌다.
+              뒤 화면을 가리지 않고 아래 내용을 밀어 내린다. 접혀 있을 때는 초점이 들어가지 않는다 */}
+          <div
+            data-open={inlineOpen}
+            inert={!inlineOpen}
+            // 다 펼쳐진 뒤에 폼 전체가 화면 안에 들어오게 내려간다(펼쳐지는 중에는 아직 높이가 없어서 움직일 곳을 모른다)
+            onTransitionEnd={(e) => {
+              if (inlineOpen && e.target === e.currentTarget && e.propertyName === "grid-template-rows") e.currentTarget.scrollIntoView({ block: "nearest", behavior: "smooth" });
+            }}
+            className="home-fold hidden w-full scroll-mb-6 lg:grid"
+          >
+            <div className="min-h-0 overflow-hidden">
+              <section
+                ref={opinionSection}
+                tabIndex={-1}
+                aria-label={copy.result.opinion}
+                // 시트처럼 Esc로도 닫을 수 있다
+                onKeyDown={(e) => e.key === "Escape" && closeOpinion()}
+                className="rounded-2xl border border-line bg-surface text-left outline-none"
+              >
+                <OpinionFields key={opinionKey} onClose={closeOpinion} />
+              </section>
+            </div>
+          </div>
+
+          <OpinionDialog open={opinion === "sheet"} onClose={closeOpinion} session={opinionKey} />
+        </div>
+
+        {/* TMDB 출처 표시 (필수) */}
+        <p className="mt-8 text-center text-[11px] leading-relaxed text-ink-muted">
+          {copy.result.tmdb}
+          <br />
+          <span lang="en">{copy.result.tmdbNotice}</span>
+        </p>
+      </div>
+    </div>
+  );
+}

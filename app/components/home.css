@@ -1,0 +1,348 @@
+/* 첫 화면의 움직임 (v1 시안에서 옮겨 옴). transform·opacity·scale만 써서 가볍게 움직인다.
+   색·글꼴·이징 변수는 app/globals.css의 것을 그대로 쓴다. */
+
+/* 하-7 v1 시안의 가속도 (시안 globals.css의 --ease-linger · --ease-exit와 같은 값. 실제 globals.css에는 아직 없어서 여기 둔다).
+   잔향: 나타날 때는 확 들어와서 아주 천천히 멈추며 여운이 남는다.
+   나감: 사라질 때는 천천히 출발했다가 빠르게 빠진다. 나갈 때는 여운을 남기지 않는다 */
+:root {
+  --home-ease-linger: cubic-bezier(0.1, 1, 0.1, 1);
+  --home-ease-exit: cubic-bezier(0.8, 0, 0.8, 0);
+}
+
+/* 떠오름: 내용이 아래에서 올라오며 나타난다. 순서는 --rise-delay로 준다 */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.home-rise {
+  animation: rise 0.7s var(--home-ease-linger) var(--rise-delay, 0s) both;
+}
+
+/* 누르는 반응: 누르는 곳은 모두 같은 크기·같은 시간으로 살짝 눌린다 */
+.home-press {
+  transition-property: color, background-color, border-color, opacity, scale;
+  transition-duration: 160ms;
+  transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.home-press:active {
+  scale: 0.97;
+}
+
+/* 내 OTT 고르기가 닫힌 뒤: 접힌 한 줄이 눌려 있다가 살짝 넘치고 제자리로 돌아온다(쫀득한 느낌).
+   납작하게 눌린 데서 시작해 크게 넘쳤다가(14%) 두 번 출렁이며 잦아든다. 옆으로 넘칠 때 위아래는 덜 넘쳐서 젤리처럼 보인다.
+   크기만 움직이고, 나타남은 앞쪽에서 빨리 끝낸다 */
+@keyframes home-ott-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.6, 0.5);
+  }
+  22% {
+    opacity: 1;
+  }
+  38% {
+    transform: scale(1.14, 1.08);
+  }
+  58% {
+    transform: scale(0.95, 0.97);
+  }
+  78% {
+    transform: scale(1.03, 1.015);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.home-ott-pop {
+  animation: home-ott-pop 0.6s cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+/* 오브 뒤의 빛 번짐. blur 필터 대신 방사형 그라데이션을 써서 가장자리가 네모로 끊기지 않는다 */
+.home-glow {
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--color-ember) 20%, transparent) 0%,
+    color-mix(in srgb, var(--color-ember) 9%, transparent) 45%,
+    transparent 100%
+  );
+}
+
+/* 고른 카드 둘레의 은은한 빛 (v1 시안) */
+.home-chosen {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--color-amber-soft) 55%, transparent),
+    0 0 28px 2px color-mix(in srgb, var(--color-amber) 30%, transparent);
+}
+
+/* 볼 수 있는 곳: 결과가 뜬 뒤 버튼 줄이 한 번 왼쪽으로 밀렸다 돌아와, 옆으로 밀 수 있다는 걸 알린다.
+   스크롤 위치를 건드리면 스냅이 되돌려 버려서, 버튼 자체를 transform으로 움직인다 */
+@keyframes home-nudge {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  45% {
+    transform: translateX(-28px);
+  }
+}
+
+.home-nudge {
+  animation: home-nudge 0.9s ease-in-out 1.2s 1 both;
+}
+
+/* 넓은 화면에서는 볼 수 있는 곳이 한꺼번에 다 보여서 밀림 단서가 필요 없다 */
+@media (min-width: 1024px) {
+  .home-nudge {
+    animation: none;
+  }
+}
+
+/* ---------- 고르는 과정 연출 (v1 시안) ---------- */
+
+/* 둥실: 카드가 제자리에서 위아래로 떠다닌다. 박자는 --bob-dur·--bob-delay로 카드마다 다르게 준다 */
+@keyframes home-bob {
+  0%,
+  100% {
+    transform: translateY(calc(var(--bob-range, 6px) * -1));
+  }
+  50% {
+    transform: translateY(var(--bob-range, 6px));
+  }
+}
+
+.home-bob {
+  animation: home-bob var(--bob-dur, 5s) ease-in-out var(--bob-delay, 0s) infinite;
+}
+
+/* 확정: 고른 카드 둘레에서 고리가 한 번 퍼져 나간다 */
+@keyframes home-burst {
+  from {
+    opacity: 0.75;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.22);
+  }
+}
+
+.home-burst {
+  animation: home-burst 1s var(--home-ease-linger) both;
+}
+
+/* 중-7 뺀 이유를 읽는 시간: 이유 아래 얇은 게이지가 카드가 빠질 때까지 줄어든다.
+   언제 넘어가는지 미리 보여서, 다 읽기 전에 사라졌다는 느낌을 줄인다. 길이는 Picking이 --read-ms로 준다.
+   시간이 일정하게 흐르는 표시라 linear를 쓴다 */
+@keyframes home-read {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.home-read {
+  transform-origin: left;
+  animation: home-read var(--read-ms, 2600ms) linear both;
+}
+
+/* ---------- 중-8 찾는 중 (방향을 고른 뒤 추천을 기다리는 동안) ---------- */
+
+/* 고른 칩이 숨 쉬듯 천천히 빛난다. "눌렸고, 지금 일하는 중"을 글자를 읽지 않아도 알 수 있게 한다.
+   그림자 자체를 움직이면 매 프레임 다시 그리므로, 빛은 칩 위에 겹친 층에 한 번 그려 두고 opacity만 움직인다 */
+@keyframes home-wait-glow {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.home-wait-glow {
+  position: absolute;
+  inset: -1px; /* 칩의 테두리 바깥선에 맞춘다 */
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: 0 0 22px 2px color-mix(in srgb, var(--color-amber) 35%, transparent);
+  animation: home-wait-glow 1.8s ease-in-out infinite;
+}
+
+/* 고른 칩 오른쪽에서 점 세 개가 차례로 뛴다 */
+@keyframes home-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+.home-dots > span {
+  animation: home-dot 1.2s ease-in-out infinite;
+}
+.home-dots > span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.home-dots > span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+/* 고르는 과정에서 확정된 카드가 결과 화면의 카드로 자리를 옮긴다(View Transitions).
+   화면 안에서 자리를 옮기는 움직임이라 천천히 출발해 천천히 멈춘다. 나머지 화면은 그 사이에 겹쳐서 바뀐다 */
+::view-transition-group(home-pick) {
+  animation-duration: 0.5s;
+  animation-timing-function: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.3s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-rise,
+  .home-nudge,
+  .home-ott-pop,
+  .home-bob {
+    animation: none;
+  }
+
+  .home-burst {
+    animation: none;
+    opacity: 0;
+  }
+
+  /* 움직임 줄이기: 뛰는 점은 멈추고, 빛은 켜진 채로 둬서 "고른 칩"이라는 표시는 남긴다 */
+  .home-read,
+  .home-dots > span {
+    animation: none;
+  }
+
+  .home-wait-glow {
+    animation: none;
+    opacity: 0.6;
+  }
+
+  .home-press:active {
+    scale: 1;
+  }
+}
+
+/* ---------- 서비스 의견 남기기 (v1 시안) ---------- */
+
+/* 시트(폰·좁은 화면): 아래에서 올라온다.
+   - 여러 번 열고 닫고, 끌다가 놓을 수도 있어서 키프레임이 아니라 전환으로 만든다(전환은 지금 자리에서 이어받는다).
+   - 올라올 때(그리고 끌다 놓아 제자리로 돌아올 때)는 잔향 곡선: 확 올라와서 아주 천천히 자리 잡는다.
+   - 닫힐 때는 나가는 곡선: 천천히 떨어지기 시작했다가 빠르게 빠진다. 시간은 OpinionDialog의 CLOSE_MS와 같아야 한다.
+   - 뒤의 어두운 막은 시트와 같은 시간·곡선으로 움직여서 한 덩어리로 읽힌다. */
+.home-scrim {
+  opacity: 0;
+  transition: opacity 400ms var(--home-ease-exit);
+}
+.home-scrim[data-open="true"] {
+  opacity: 1;
+  transition: opacity 700ms var(--home-ease-linger);
+}
+.home-sheet {
+  transform: translateY(100%);
+  transition: transform 400ms var(--home-ease-exit);
+  will-change: transform;
+}
+.home-sheet[data-open="true"] {
+  transform: translateY(0);
+  transition: transform 700ms var(--home-ease-linger);
+}
+
+/* 제자리 펼침(넓은 화면): "서비스 의견 남기기" 버튼 자리에서, 버튼과 같은 층·같은 칸 폭으로 펼쳐진다.
+   높이를 0에서 내용만큼 늘린다(격자 행 0fr → 1fr). 아래 내용이 밀려 내려가야 해서 transform으로는 만들 수 없는 움직임이다.
+   내용은 높이가 늘어나는 동안 조금 늦게 또렷해진다. 닫을 때는 같은 길로 접힌다. */
+.home-fold {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  /* 다 접힌 뒤에는 아예 숨긴다. 투명하기만 하면 눌리거나 화면 읽기 프로그램에 읽힐 수 있다 */
+  visibility: hidden;
+  /* 접힐 때: 내용이 먼저 흐려지고 높이가 줄어든다(나가는 곡선). 숨기는 것은 접힘이 끝난 뒤에 */
+  transition:
+    grid-template-rows 400ms var(--home-ease-exit),
+    opacity 200ms var(--home-ease-exit),
+    visibility 0s 400ms;
+}
+.home-fold[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  /* 펼쳐질 때: 높이가 먼저 열리고 내용이 조금 늦게 또렷해진다(잔향 곡선) */
+  transition:
+    grid-template-rows 700ms var(--home-ease-linger),
+    opacity 500ms var(--home-ease-linger) 90ms,
+    visibility 0s;
+}
+/* 높이만 늘어나면 가려져 있던 내용이 칼로 자른 듯 드러나서 딱딱해 보인다.
+   내용도 위에서 살짝 내려오며 자리 잡게 해서, 잘려 나오는 것이 아니라 펼쳐지는 것으로 읽히게 한다 */
+.home-fold > div > * {
+  transform: translateY(-12px);
+  transition: transform 400ms var(--home-ease-exit);
+}
+.home-fold[data-open="true"] > div > * {
+  transform: translateY(0);
+  transition: transform 700ms var(--home-ease-linger);
+}
+
+/* 보낸 뒤의 감사 화면: 내용이 나타난다 */
+@keyframes home-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.home-fade-in {
+  animation: home-fade-in 400ms var(--home-ease-linger) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* 시트: 위치 이동은 빼고 나타남만 남긴다 */
+  .home-sheet,
+  .home-sheet[data-open="true"] {
+    transform: translateY(0);
+    transition: opacity 200ms ease;
+  }
+  .home-sheet {
+    opacity: 0;
+  }
+  .home-sheet[data-open="true"] {
+    opacity: 1;
+  }
+  .home-scrim,
+  .home-scrim[data-open="true"] {
+    transition: opacity 200ms ease;
+  }
+  /* 펼침: 높이가 늘어나는 움직임은 빼고 바로 펼친 뒤 나타남만 남긴다 */
+  .home-fold {
+    transition:
+      opacity 200ms ease,
+      visibility 0s 200ms;
+  }
+  .home-fold[data-open="true"] {
+    transition: opacity 200ms ease;
+  }
+  .home-fold > div > *,
+  .home-fold[data-open="true"] > div > * {
+    transform: none;
+    transition: none;
+  }
+}
