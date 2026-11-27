@@ -62,6 +62,7 @@ export function mockRecommend(req: RecommendRequest, coldStart: boolean, started
     direction: req.direction,
     message: `[가짜 응답] ${req.emotion} 마음에 ${req.direction} 쪽으로 골라 봤어요.`,
     movie: { ...MOCK_MOVIE, providers, adult_only: req.text.trim() === "테스트:adult" },
+    rejects: [], // 키가 없을 때의 가짜 응답이라 연출 후보는 비워 둔다(화면은 연출을 건너뜀). 실제 후보는 실제 로직에서만
     meta: {
       latency_ms: Date.now() - startedAt,
       cold_start: coldStart,
