@@ -19,7 +19,7 @@
   --color-lavender: #c4b5fd; /* 추천 연출의 보조색 (잔광 끝자락에만 옅게) */
 
   /* 글꼴은 두 개만 쓴다 (QA 하-4, 태오 결정): 본문은 Pretendard, 인사말·영화 제목은 Noto Serif KR.
-     Pretendard는 사이트에 포함돼 있지 않아서, 깔려 있지 않은 기기에서는 뒤의 시스템 글꼴로 보인다 */
+     두 글꼴 모두 패키지로 사이트에 포함한다(app/layout.tsx). 뒤의 시스템 글꼴은 글꼴 파일을 받기 전 잠깐만 쓰인다 */
   --font-sans: "Pretendard Variable", Pretendard, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-serif: "Noto Serif KR", serif;
 
