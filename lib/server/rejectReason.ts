@@ -13,3 +13,14 @@ export function rejectReason(skipReason: string, providers: { id: OttId }[], myO
   if (myOtt.length === 0 || !chosenOnMyOtt) return skipReason;
   return providers.some((p) => myOtt.includes(p.id)) ? skipReason : NOT_ON_MY_OTT;
 }
+
+/**
+ * 고민했던 후보의 순서: 고른 OTT에 있는 후보를 앞에, 없는 후보를 뒤에 둔다(각 묶음 안에서는 AI 순위 그대로).
+ * 설계 문서 "추천 흐름" 4번 "필터를 통과한 나머지 후보에서 채우고, 모자라면 필터에서 빠진 후보로 채운다".
+ * 그냥 AI 순위대로 자르면 "고른 OTT에는 없어요"가 4편 중 1~3편씩 나왔다(11/27 실측).
+ * 넓힌 경우(모두 없음)나 "상관없어요"(모두 있음)면 순서가 바뀌지 않는다.
+ * "넓힌 경우 모두 없음"은 pickMovie가 고른 OTT에 있는 후보가 하나도 없을 때만 넓히기 때문이다. 그 조건을 바꾸면 여기도 다시 볼 것.
+ */
+export function myOttFirst<T>(list: T[], onMyOtt: (x: T) => boolean): T[] {
+  return [...list.filter(onMyOtt), ...list.filter((x) => !onMyOtt(x))];
+}

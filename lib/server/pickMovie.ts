@@ -2,7 +2,7 @@ import "server-only";
 import type { ApiError, DirectionId, EmotionId, OttId, RecommendRequest, RecommendSuccess, Reject } from "@/types/api";
 import { ALWAYS_AVOID, DARK_THEMES, careFor, touchesAny } from "./care";
 import { AiError, BudgetError, chatJson } from "./openai";
-import { rejectReason } from "./rejectReason";
+import { myOttFirst, rejectReason } from "./rejectReason";
 import { detailUrls, findMovie, movieInfo, type MovieInfo } from "./tmdb";
 import { pickOne, uniqueById } from "./variety";
 
@@ -162,8 +162,8 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
   // 단 고른 OTT에 없어서 빠진 후보는 그 이유로 바꾼다. 추천작도 고른 OTT에 없으면(넓힌 경우) 바꾸지 않는다(rejectReason).
   // 확인된 영화만 쓰므로 포스터가 항상 있다. 모자라면 있는 만큼만(0편이면 화면이 연출을 건너뜀).
   const chosenOnMyOtt = mine(chosen);
-  const rejects: Reject[] = unique
-    .filter((m) => m !== chosen)
+  // 고른 OTT에 있는 후보를 먼저 채우고, 모자라면 없는 후보로 채운다(myOttFirst)
+  const rejects: Reject[] = myOttFirst(unique.filter((m) => m !== chosen), mine)
     .slice(0, REJECTS)
     .map((m) => ({
       id: m.info.id,
