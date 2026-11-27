@@ -11,6 +11,8 @@ import WatchRow from "./WatchRow";
 
 type Props = {
   result: RecommendSuccess;
+  /** 사용자가 내 OTT를 1개 이상 골랐는지. "상관없어요"(안 고름)면 false */
+  hasMyOtt: boolean;
   onGo: (provider: Provider) => void;
   onRetry: () => void;
   /** 좋아요·싫어요를 눌렀을 때 (GA feedback_like / feedback_dislike) */
@@ -52,7 +54,7 @@ function formatVotes(n: number) {
 // 평점·상영시간은 없을 수 있다. 없으면 그 자리만 빠지고 배치는 그대로다.
 // 그 아래: 고민했던 후보(접어 둠) → 좋아요·싫어요.
 // 시안에 있는 본 사람의 한 줄은 서버 약속이 생기면 넣는다 (설계 문서 "공개 뒤").
-export default function Result({ result, onGo, onRetry, onFeedback, considered = [], onExpand, onOpinion }: Props) {
+export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, considered = [], onExpand, onOpinion }: Props) {
   const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [opinionOpen, setOpinionOpen] = useState(false);
@@ -63,6 +65,9 @@ export default function Result({ result, onGo, onRetry, onFeedback, considered =
     onFeedback(kind);
   };
   const showRating = m.rating !== null && m.vote_count >= MIN_VOTES;
+  // 내 OTT를 골랐는데 거기에 맞는 영화가 없어서 서버가 다른 OTT의 영화를 준 경우, 이유를 먼저 알린다 (태오님 시안 4c891eb).
+  // "상관없어요"로 넘어온 사람에게는 띄우지 않는다. 볼 수 있는 곳이 여러 곳이면 가운뎃점으로 잇는다: "넷플릭스·티빙"
+  const elsewhere = hasMyOtt && !result.meta.on_my_ott ? m.providers.map((p) => copy.ott.names[p.id]).join("·") : "";
 
   return (
     <div className="flex flex-col pb-6 lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start lg:gap-x-8 lg:px-4">
@@ -109,6 +114,14 @@ export default function Result({ result, onGo, onRetry, onFeedback, considered =
       </div>
 
       <div className="home-rise mt-5 lg:col-start-1" style={delay(0.2)}>
+        {elsewhere && (
+          // 문구 앞뒤 사이에 OTT 이름을 끼운다: "고른 곳엔 없어서, 넷플릭스·티빙에서 볼 수 있는 영화로 찾았어요."
+          <p role="note" className="mx-4 mb-3 text-sm leading-5 text-ink">
+            {copy.result.notOnMyOtt.before}
+            {elsewhere}
+            {copy.result.notOnMyOtt.after}
+          </p>
+        )}
         <WatchRow providers={m.providers} title={m.title} onGo={onGo} />
       </div>
 

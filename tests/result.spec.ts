@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { copy, goToResult, mockApi, overflowsSideways, provider, recommendOk, retryCard } from "./helpers";
+import { copy, goToResult, mockApi, overflowsSideways, provider, recommendOk, retryCard, send, skipButton } from "./helpers";
 
 // 결과 화면: 값이 없을 때의 빈 칸 처리, 배지, 반응, 의견 남기기 (개발 가이드 7절 "빈 화면")
 const card = (page: import("@playwright/test").Page) => page.locator("article").first();
@@ -51,6 +51,41 @@ test.describe("결과 화면의 빈 값 처리", () => {
     await expect(page.getByText(`3${copy.result.watch.count}`)).toBeVisible();
     await expect(page.getByRole("link", { name: new RegExp(`${copy.ott.names.wavve}${copy.result.watch.go}`) })).toHaveAttribute("href", "https://example.com/watch/wavve");
     expect(await overflowsSideways(page)).toBe(false);
+  });
+});
+
+// 내 OTT에 맞는 영화가 없어서 다른 OTT의 영화를 추천했을 때의 안내 ("고른 곳엔 없어서, ○○에서 볼 수 있는 영화로 찾았어요.")
+test.describe("내 OTT에 없는 영화 안내", () => {
+  const meta = (on_my_ott: boolean) => ({ meta: { latency_ms: 120, cold_start: false, on_my_ott } });
+  const notice = (page: import("@playwright/test").Page, names: string) =>
+    page.getByRole("note").filter({ hasText: `${copy.result.notOnMyOtt.before}${names}${copy.result.notOnMyOtt.after}` });
+
+  /** 첫 화면에서 넷플릭스를 내 OTT로 고르고 결과 화면까지 간다 */
+  async function goWithNetflix(page: import("@playwright/test").Page) {
+    await page.goto("/");
+    await page.getByRole("button", { name: copy.ott.names.netflix }).click();
+    await send(page);
+    await skipButton(page).click();
+    await retryCard(page).waitFor();
+  }
+
+  test("내 OTT를 골랐는데 다른 OTT의 영화가 오면, 어디서 볼 수 있는지 안내한다", async ({ page }) => {
+    await mockApi(page, { recommend: recommendOk({ providers: [provider("wavve"), provider("watcha")] }, meta(false)) });
+    await goWithNetflix(page);
+    await expect(notice(page, `${copy.ott.names.wavve}·${copy.ott.names.watcha}`)).toBeVisible();
+    expect(await overflowsSideways(page)).toBe(false);
+  });
+
+  test("추천받은 영화가 내 OTT에 있으면 안내하지 않는다", async ({ page }) => {
+    await mockApi(page, { recommend: recommendOk({ providers: [provider("netflix", { is_my_ott: true })] }, meta(true)) });
+    await goWithNetflix(page);
+    await expect(notice(page, copy.ott.names.netflix)).toHaveCount(0);
+  });
+
+  test('내 OTT를 고르지 않았으면("상관없어요") 안내하지 않는다', async ({ page }) => {
+    await mockApi(page, { recommend: recommendOk({ providers: [provider("wavve")] }, meta(false)) });
+    await goToResult(page);
+    await expect(notice(page, copy.ott.names.wavve)).toHaveCount(0);
   });
 });
 

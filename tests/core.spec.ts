@@ -73,7 +73,7 @@ test.describe("핵심 흐름", () => {
   });
 
   test("고른 내 OTT가 추천 요청에 들어가고, 새로고침해도 기억된다", async ({ page }) => {
-    const calls = await mockApi(page, { recommend: recommendOk({ providers: [provider("watcha"), provider("tving", { is_my_ott: true })] }) });
+    const calls = await mockApi(page, { recommend: recommendOk({ providers: [provider("watcha"), provider("tving", { is_my_ott: true })] }, { meta: { latency_ms: 120, cold_start: false, on_my_ott: true } }) });
     await page.goto("/");
     await page.getByRole("button", { name: copy.ott.names.netflix }).click();
     await page.getByRole("button", { name: copy.ott.names.tving }).click();
