@@ -1,7 +1,7 @@
 "use client";
 
-import { Heart } from "lucide-react";
 import type { ThemeMovie } from "@/data/themes";
+import LikeBurstHeart from "./LikeBurstHeart";
 import s from "./theme.module.css";
 
 // 1차 MovieCard에서 '보러 가기' 버튼, 청소년 관람불가·숨은 명작 표시를 뺐다.
@@ -43,7 +43,8 @@ export default function ThemeMovieCard({ movie, saved, onToggleSave, index = 0 }
           onClick={() => onToggleSave(movie)}
           className="press absolute right-2 top-2 grid size-11 cursor-pointer place-items-center rounded-full bg-black/45 backdrop-blur-md transition-colors duration-200 hover:bg-black/65"
         >
-          <Heart size={18} aria-hidden className={saved ? "text-amber" : "text-white"} fill={saved ? "currentColor" : "none"} />
+          {/* 하트 모양·크기·색은 그대로, 찜할 때 눌렸다 튀어 오르며 점이 터지는 움직임만 더했다 */}
+          <LikeBurstHeart on={saved} />
         </button>
       </div>
 
