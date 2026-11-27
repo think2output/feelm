@@ -5,22 +5,13 @@ import { ExternalLink } from "lucide-react";
 import type { OttId, Provider } from "@/types/api";
 import { copy } from "@/content/copy";
 import { tmdbImage } from "@/lib/client/tmdb";
+import { OTT_LOGO } from "./ottLogos";
 
 type Props = {
   providers: Provider[];
   title: string;
   /** 보러 가기를 눌러 실제로 넘어갈 때 부른다 (GA ott_click) */
   onGo: (provider: Provider) => void;
-};
-
-// 버튼 안 흰 알약에 넣는 글자 로고 (public/images/ott, 태오). 여기 없는 OTT가 생기면 서버가 준 TMDB 로고를 대신 쓴다
-const LOGO: Partial<Record<OttId, string>> = {
-  netflix: "/images/ott/netflix.svg",
-  tving: "/images/ott/tving.svg",
-  watcha: "/images/ott/watcha.svg",
-  disney: "/images/ott/disney-plus.svg",
-  coupang: "/images/ott/coupang-play.png",
-  wavve: "/images/ott/wavve.png",
 };
 
 // 볼 수 있는 곳 (v1 시안): OTT마다 "보러 가기" 버튼이 하나씩 있고, 폰에서는 옆으로 밀어서 고른다.
@@ -77,7 +68,8 @@ export default function WatchRow({ providers, title, onGo }: Props) {
         className="no-scrollbar mt-2 flex snap-x snap-mandatory scroll-px-4 gap-2 overflow-x-auto px-4 lg:grid lg:snap-none lg:grid-cols-[repeat(auto-fit,minmax(240px,1fr))] lg:overflow-visible"
       >
         {list.map((p, i) => {
-          const local = LOGO[p.id];
+          // 버튼 안 흰 알약에 넣는 글자 로고 (ottLogos.ts). 거기 없는 OTT가 생기면 서버가 준 TMDB 로고를 대신 쓴다
+          const local = (OTT_LOGO as Partial<Record<OttId, { src: string }>>)[p.id]?.src;
           return (
             <a
               key={p.id}
