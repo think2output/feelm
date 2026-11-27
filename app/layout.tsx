@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 // 글꼴은 빌드 중 외부 네트워크에 의존하지 않도록 패키지로 넣는다. 이름은 app/globals.css의 --font-* 값과 맞춘다
-import "@fontsource-variable/google-sans-flex"; // 영문·숫자 (한글이 없어서 한글은 Pretendard가 맡는다)
 import "@fontsource/noto-serif-kr/400.css"; // 인사말, 영화 제목
 import "@fontsource/noto-serif-kr/600.css";
 import "./globals.css";

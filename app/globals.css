@@ -17,10 +17,10 @@
   --color-glow: #ffe2a8; /* AI 오브의 밝은 빛 */
   --color-lavender: #c4b5fd; /* 추천 연출의 보조색 (잔광 끝자락에만 옅게) */
 
-  /* Google Sans Flex에는 한글이 없어, 한글은 뒤의 Pretendard로 자동 대체된다 */
-  --font-sans: "Google Sans Flex Variable", "Pretendard Variable", Pretendard, system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* 글꼴은 두 개만 쓴다 (QA 하-4, 태오 결정): 본문은 Pretendard, 인사말·영화 제목은 Noto Serif KR.
+     Pretendard는 사이트에 포함돼 있지 않아서, 깔려 있지 않은 기기에서는 뒤의 시스템 글꼴로 보인다 */
+  --font-sans: "Pretendard Variable", Pretendard, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-serif: "Noto Serif KR", serif;
-  --font-quote: "Cormorant Garamond", Georgia, serif;
 
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
