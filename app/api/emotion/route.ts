@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { countCrisisShown } from "@/lib/server/crisisCount";
 import { handleEmotion } from "@/lib/server/emotion";
 
 // Vercel 함수 최대 실행 시간(초). 감정 읽기는 4초 예산이지만 처음 뜰 때(cold start) 시간을 감안해 넉넉히 둔다.
@@ -14,5 +16,7 @@ export async function POST(request: Request) {
   // Vercel이 넣어 주는 실제 접속 IP. 여러 개면 첫 번째가 사용자예요.
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "unknown";
   const { status, body } = await handleEmotion(raw, ip);
+  // 위기 안내를 보여 줄 때만 날짜별 횟수를 센다. 응답을 먼저 보내고 그 뒤에 세서 안내가 늦어지지 않게 한다.
+  if ("crisis" in body && body.crisis === true) after(() => countCrisisShown());
   return Response.json(body, { status });
 }
