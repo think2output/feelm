@@ -1,5 +1,5 @@
 import type { Page, Route } from "@playwright/test";
-import type { ApiError, EmotionSuccess, Provider, RecommendSuccess } from "../types/api";
+import type { ApiError, EmotionSuccess, Provider, RecommendSuccess, Reject } from "../types/api";
 import { copy } from "../content/copy";
 
 export { copy };
@@ -15,6 +15,11 @@ export function emotionOk(over: Partial<EmotionSuccess> = {}): EmotionSuccess {
 
 export function provider(id: Provider["id"], over: Partial<Provider> = {}): Provider {
   return { id, name: id, logo_path: "/logo.jpg", url: `https://example.com/watch/${id}`, link_type: "search", is_my_ott: false, ...over };
+}
+
+/** 고르는 과정 연출에서 빠지는 후보 n편 (서버 응답의 rejects 모양) */
+export function rejects(n: number): Reject[] {
+  return Array.from({ length: n }, (_, i) => ({ id: 1000 + i, title: `후보 영화 ${i + 1}`, poster_path: `/reject-${i + 1}.jpg`, reason: `오늘 기분과는 조금 달라서 뺐어요 ${i + 1}` }));
 }
 
 type MovieOver = Partial<RecommendSuccess["movie"]>;
@@ -43,6 +48,7 @@ export function recommendOk(movie: MovieOver = {}, over: Partial<Omit<RecommendS
       adult_only: false,
       ...movie,
     },
+    rejects: rejects(4), // 서버는 항상 배열로 보낸다 (0~4편)
     meta: { latency_ms: 120, cold_start: false, on_my_ott: false },
     ...over,
   };
