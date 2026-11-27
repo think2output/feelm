@@ -139,7 +139,13 @@ export type RecommendRequest = {
   emotion: EmotionId;          // ①의 emotion, 또는 ①이 null이라 사용자가 직접 고른 감정
   // 사용자가 고른 방향. "그냥 골라 주세요"면 화면이 direction_guess ?? EMOTION_DIRECTIONS[emotion].default를 넣어 보냄
   direction: DirectionId;
+  // 이 브라우저에서 최근 추천받은 영화(최근 것부터 최대 20편). 서버가 이 영화들을 빼고 고른다.
+  // 화면이 localStorage에 기억해 두었다가 보냄. 로그인이 없어 브라우저 단위. 없거나 빈 배열이면 빼지 않음
+  seen?: SeenMovie[];
 };
+
+export type SeenMovie = { id: number; title: string }; // id: TMDB 영화 ID(movie.id), title: 한국어 제목(movie.title)
+export const MAX_SEEN = 20;
 
 // ── ② 추천 응답 ───────────────────────────────────────────
 export type RecommendSuccess = {

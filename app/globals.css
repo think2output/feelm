@@ -13,6 +13,7 @@
   --color-amber-soft: #ffc15a;
   --color-rec: #f87171; /* 녹음 중 */
   --color-adult: #dc2626; /* 청소년 관람불가 표시 (흰 글자와 명암비 4.8:1) */
+  --color-danger: #dc2626; /* 오류 안내: 입력창 아래 문장 · 아이콘 · 글자 수. 입력창 테두리는 바꾸지 않는다 (바탕 #121212와 명암비 약 3.9:1) */
   --color-ember: #e8590c; /* AI 오브의 깊은 주황 */
   --color-glow: #ffe2a8; /* AI 오브의 밝은 빛 */
   --color-lavender: #c4b5fd; /* 추천 연출의 보조색 (잔광 끝자락에만 옅게) */
