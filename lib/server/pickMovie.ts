@@ -1,6 +1,7 @@
 import "server-only";
 import type { ApiError, DirectionId, EmotionId, OttId, RecommendRequest, RecommendSuccess, Reject } from "@/types/api";
 import { ALWAYS_AVOID, DARK_THEMES, careFor, touchesAny } from "./care";
+import { getAudienceNotes } from "./audienceNotes";
 import { AiError, BudgetError, chatJson } from "./openai";
 import { myOttFirst, rejectReason } from "./rejectReason";
 import { detailUrls, findMovie, movieInfo, type MovieInfo } from "./tmdb";
@@ -174,7 +175,11 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
 
   // 위키데이터에 작품 ID가 있는 OTT는 앱 상세 화면 주소로 바꾼다. 없으면 검색·TMDB 링크 그대로.
   // 전체 15초 안에서 남은 만큼만 기다린다. 못 받으면 검색·TMDB 링크로 보낸다.
-  const details = await within(detailUrls(movie.id), deadline - Date.now(), {});
+  // 관객 반응(미리 만들어 둔 유튜브 댓글 요약)도 같은 때 동시에 읽는다. 없거나 늦으면 칸 없이 보낸다(audienceNotes.ts).
+  const [details, audienceNotes] = await Promise.all([
+    within(detailUrls(movie.id), deadline - Date.now(), {}),
+    within(getAudienceNotes(movie.id), deadline - Date.now(), undefined),
+  ]);
   const providers = movie.providers.map((p) => ({
     ...p,
     ...(details[p.id] ? { url: details[p.id]!, link_type: "detail" as const } : {}),
@@ -188,7 +193,7 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
       emotion: req.emotion,
       direction: req.direction,
       message: ai.message,
-      movie: { ...movie, providers, reason: chosen.c.pick_reason },
+      movie: { ...movie, providers, reason: chosen.c.pick_reason, ...(audienceNotes ? { audience_notes: audienceNotes } : {}) },
       rejects,
       meta: {
         latency_ms: Date.now() - startedAt,
