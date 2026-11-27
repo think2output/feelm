@@ -37,3 +37,12 @@ export function parseSeen(raw: unknown): SeenMovie[] {
     .slice(0, MAX_SEEN)
     .map((s) => ({ id: s.id, title: s.title }));
 }
+
+/**
+ * 같은 영화(key가 같은 것)는 앞에 나온 것만 남긴다. 앞쪽이 AI 순위가 높다.
+ * AI가 낸 제목 두 개가 같은 TMDB 영화로 이어지면 연출·고민했던 후보에 같은 영화가 두 번 나오거나 추천작과 겹칠 수 있었다.
+ */
+export function uniqueById<T>(list: T[], key: (x: T) => number): T[] {
+  const seen = new Set<number>();
+  return list.filter((x) => (seen.has(key(x)) ? false : (seen.add(key(x)), true)));
+}
