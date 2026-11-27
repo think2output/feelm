@@ -172,7 +172,7 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
         {tab === "home" && phase !== "result" && (
           <span
             aria-hidden
-            className="pointer-events-none absolute left-1/2 size-[440px] rounded-full bg-[radial-gradient(closest-side,color-mix(in_srgb,var(--color-ember)_20%,transparent)_0%,color-mix(in_srgb,var(--color-ember)_9%,transparent)_45%,transparent_100%)] transition-[top,transform] duration-700 ease-out-expo motion-reduce:transition-none"
+            className="pointer-events-none absolute left-1/2 size-[440px] rounded-full bg-[radial-gradient(closest-side,color-mix(in_srgb,var(--color-ember)_20%,transparent)_0%,color-mix(in_srgb,var(--color-ember)_9%,transparent)_45%,transparent_100%)] transition-[top,transform] duration-700 ease-linger motion-reduce:transition-none"
             style={{ top: 68 + (big ? (phase === "input" ? 36 : 12) + 66 : 24), transform: `translate(-50%, -50%) scale(${big ? 1 : 0.5})` }}
           />
         )}
@@ -218,17 +218,17 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
             {/* 오브: 한 개를 계속 쓰고 크기·자리만 바꿔서, 화면이 바뀌어도 끊기지 않고 이어진다 */}
             {phase !== "result" && (
               <div
-                className="relative mx-auto w-40 shrink-0 transition-[height,margin] duration-700 ease-out-expo motion-reduce:transition-none"
+                className="relative mx-auto w-40 shrink-0 transition-[height,margin] duration-700 ease-linger motion-reduce:transition-none"
                 style={{ height: big ? 132 : 48, marginTop: big ? (phase === "input" ? 36 : 12) : 0 }}
               >
-                <div className="absolute left-1/2 top-1/2 transition-transform duration-700 ease-out-expo motion-reduce:transition-none" style={{ transform: `translate(-50%, -50%) scale(${big ? 1 : 0.34})` }}>
+                <div className="absolute left-1/2 top-1/2 transition-transform duration-700 ease-linger motion-reduce:transition-none" style={{ transform: `translate(-50%, -50%) scale(${big ? 1 : 0.34})` }}>
                   <Orb size={112} state={orbState} />
                 </div>
               </div>
             )}
 
             {/* 단계마다 바뀌는 내용. 화면이 바뀔 때 먼저 흐려졌다가 새 내용으로 돌아온다 */}
-            <div className={`flex shrink-0 grow flex-col transition-opacity ease-out motion-reduce:transition-none ${w(phase === "result" ? "lg:mx-auto lg:w-full lg:max-w-[880px]" : "lg:mx-auto lg:w-full lg:max-w-[560px]")}`} style={{ opacity: leaving ? 0 : 1, transitionDuration: `${LEAVE_MS}ms` }}>
+            <div className={`flex shrink-0 grow flex-col transition-opacity ease-exit motion-reduce:transition-none ${w(phase === "result" ? "lg:mx-auto lg:w-full lg:max-w-[880px]" : "lg:mx-auto lg:w-full lg:max-w-[560px]")}`} style={{ opacity: leaving ? 0 : 1, transitionDuration: `${LEAVE_MS}ms` }}>
             {phase === "input" && (
               <>
                 <h1 className="mt-4 whitespace-pre-line px-8 text-center font-serif text-xl leading-7">{"오늘 어떤 하루였어요?\n딱 한 편만 골라 드릴게요."}</h1>

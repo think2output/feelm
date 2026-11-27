@@ -97,13 +97,15 @@ export default function Picking({ lineup, onDone }: Props) {
           return (
             <div
               key={movie.id}
-              className="absolute left-1/2 top-1/2 transition-[transform,opacity,filter] ease-out-expo motion-reduce:transition-none"
+              className="absolute left-1/2 top-1/2 transition-[transform,opacity,filter] motion-reduce:transition-none"
               style={{
                 transform: `translate(-50%, -50%) translate(${x}px, ${y}px) rotate(${rotate}deg) scale(${scale})`,
                 opacity: gone ? 0 : 1,
                 filter: gone ? "blur(6px)" : "none",
                 zIndex: centered ? 3 : focused ? 2 : 1,
                 transitionDuration: `${centered ? MOVE_MS : SHIFT_MS}ms`,
+                // 빠지는 카드는 나가는 곡선, 커지거나 가운데로 오는 카드는 잔향 곡선
+                transitionTimingFunction: gone ? "var(--ease-exit)" : "var(--ease-linger)",
               }}
             >
               {/* 차례로 떠오른 뒤 카드마다 다른 박자로 둥실거린다. 확정되면 제자리에 멈춘다 */}

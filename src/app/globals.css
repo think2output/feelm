@@ -21,7 +21,11 @@
   --font-sans: "Google Sans Flex Variable", "Pretendard Variable", Pretendard, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-serif: "Noto Serif KR", serif;
 
-  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1); /* 이전 시안(A·B·C)용으로 남겨 둔다 */
+  /* v1 가속도: "강한 가감속 + 느린 멈춤". 나타날 때는 확 들어와서 아주 천천히 멈추며 여운(잔향)이 남는다 */
+  --ease-linger: cubic-bezier(0.1, 1, 0.1, 1);
+  /* 사라질 때는 천천히 출발했다가 빠르게 빠진다. 나갈 때는 여운을 남기지 않는다 */
+  --ease-exit: cubic-bezier(0.8, 0, 0.8, 0);
 }
 
 /* 전역 요소 스타일은 base 레이어에 둔다. 레이어 밖에 두면 모든 유틸리티 클래스를 덮어쓴다. */
@@ -119,7 +123,7 @@
   width: var(--orb-size);
   height: var(--orb-size);
   flex-shrink: 0;
-  transition: transform 0.6s var(--ease-out-expo);
+  transition: transform 0.6s var(--ease-linger);
 }
 
 .orb-body {
@@ -212,7 +216,7 @@
 }
 
 .rise {
-  animation: rise 0.7s var(--ease-out-expo) var(--rise-delay, 0s) both;
+  animation: rise 0.7s var(--ease-linger) var(--rise-delay, 0s) both;
 }
 
 .no-scrollbar {
@@ -261,7 +265,7 @@
 }
 
 .v1-burst {
-  animation: v1-burst 1s var(--ease-out-expo) both;
+  animation: v1-burst 1s var(--ease-linger) both;
 }
 
 .v1-burst[data-delay="1"] {
@@ -313,37 +317,25 @@
 
 /* 의견 보내기 시트(모바일): 아래에서 올라온다.
    - 여러 번 열고 닫고, 끌다가 놓을 수도 있어서 키프레임이 아니라 전환으로 만든다(전환은 지금 자리에서 이어받는다).
-   - iOS 시트와 같은 곡선으로 올라온다. 닫힐 때는 같은 길로, 조금 더 빨리 나간다(기다리게 하지 않는다).
+   - 올라올 때(그리고 끌다 놓아 제자리로 돌아올 때)는 잔향 곡선: 확 올라와서 아주 천천히 자리 잡는다.
+   - 닫힐 때는 나가는 곡선: 천천히 떨어지기 시작했다가 빠르게 빠진다. 시간은 FeedbackForm의 CLOSE_MS와 같아야 한다.
    - 뒤의 어두운 막은 시트와 같은 시간·곡선으로 움직여서 한 덩어리로 읽힌다. */
 .fb-scrim {
   opacity: 0;
-  transition: opacity 350ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: opacity 400ms var(--ease-exit);
 }
 .fb-scrim[data-open="true"] {
   opacity: 1;
-  transition-duration: 500ms;
+  transition: opacity 700ms var(--ease-linger);
 }
 .fb-sheet {
   transform: translateY(100%);
-  transition: transform 350ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform 400ms var(--ease-exit);
   will-change: transform;
 }
 .fb-sheet[data-open="true"] {
   transform: translateY(0);
-  /* 올라올 때와 끌다 놓았을 때는 스프링으로 자리 잡는다(0.5초, 탄성 0.2). 곡선 하나로 밀어 올리면 끝에서 뚝 멈춰 딱딱해 보인다.
-     스프링은 끝에서 아주 조금(높이의 1.5퍼센트) 넘어갔다 돌아오며 멈춘다. 값은 스프링 식으로 계산한 것이다.
-     linear()를 모르는 브라우저는 윗줄의 곡선을 쓴다 */
-  transition: transform 500ms cubic-bezier(0.32, 0.72, 0, 1);
-  transition: transform 900ms linear(0, 0.058, 0.1891, 0.3464, 0.5013, 0.6387, 0.7519, 0.8401, 0.9051, 0.9508, 0.9809, 0.9994, 1.0096, 1.0141, 1.0152, 1.0141, 1.012, 1.0096, 1.0073, 1.0053, 1.0036, 1.0023, 1.0013, 1.0007, 1.0003, 1, 0.9998, 0.9998, 0.9998, 0.9998, 1);
-}
-/* 스프링이 넘어가는 동안 시트 아래로 뒤 화면이 비치지 않게, 같은 바탕을 아래로 이어 붙인다 */
-.fb-sheet::after {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  top: 100%;
-  height: 48px;
-  background: inherit;
+  transition: transform 700ms var(--ease-linger);
 }
 
 /* 의견 보내기 제자리 펼침(웹): "의견 보내기" 버튼 바로 아래에서, 버튼과 같은 층·같은 칸 폭으로 펼쳐진다.
@@ -352,28 +344,28 @@
 .fb-inline {
   grid-template-rows: 0fr;
   opacity: 0;
-  /* 접힐 때: 내용이 먼저 흐려지고 높이가 줄어든다 */
+  /* 접힐 때: 내용이 먼저 흐려지고 높이가 줄어든다(나가는 곡선) */
   transition:
-    grid-template-rows 320ms cubic-bezier(0.32, 0.72, 0, 1),
-    opacity 160ms cubic-bezier(0.23, 1, 0.32, 1);
+    grid-template-rows 400ms var(--ease-exit),
+    opacity 200ms var(--ease-exit);
 }
 .fb-inline[data-open="true"] {
   grid-template-rows: 1fr;
   opacity: 1;
-  /* 펼쳐질 때: 높이가 먼저 열리고 내용이 조금 늦게 또렷해진다 */
+  /* 펼쳐질 때: 높이가 먼저 열리고 내용이 조금 늦게 또렷해진다(잔향 곡선) */
   transition:
-    grid-template-rows 450ms cubic-bezier(0.32, 0.72, 0, 1),
-    opacity 320ms cubic-bezier(0.23, 1, 0.32, 1) 90ms;
+    grid-template-rows 700ms var(--ease-linger),
+    opacity 500ms var(--ease-linger) 90ms;
 }
 /* 높이만 늘어나면 가려져 있던 내용이 칼로 자른 듯 드러나서 딱딱해 보인다.
    내용도 위에서 살짝 내려오며 자리 잡게 해서, 잘려 나오는 것이 아니라 펼쳐지는 것으로 읽히게 한다 */
 .fb-inline > div > * {
   transform: translateY(-12px);
-  transition: transform 320ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform 400ms var(--ease-exit);
 }
 .fb-inline[data-open="true"] > div > * {
   transform: translateY(0);
-  transition: transform 450ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform 700ms var(--ease-linger);
 }
 
 /* 보낸 뒤의 감사 화면: 내용이 나타나고, 체크 표시가 살짝 커지며 자리 잡는다 */
@@ -389,10 +381,10 @@
   }
 }
 .fb-in {
-  animation: fb-in 250ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: fb-in 400ms var(--ease-linger) both;
 }
 .fb-pop {
-  animation: fb-pop 300ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: fb-pop 500ms var(--ease-linger) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -427,9 +419,6 @@
     transform: none;
     transition: none;
   }
-  .fb-sheet::after {
-    display: none;
-  }
 }
 
 /* ---------- v1 시안: 화면 사이의 이음매 ---------- */
@@ -439,7 +428,7 @@
 .press {
   transition-property: color, background-color, border-color, opacity, scale;
   transition-duration: 160ms;
-  transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+  transition-timing-function: var(--ease-linger);
 }
 .press:active {
   scale: 0.97;

@@ -5,7 +5,7 @@ import { Check, ImagePlus, X } from "lucide-react";
 
 const KINDS = ["추천이 마음에 들었어요", "추천이 아쉬웠어요", "화면이 불편했어요", "이런 게 있으면 좋겠어요"];
 const TEXT_MAX = 500;
-const CLOSE_MS = 350; // 나가는 움직임 길이. globals.css의 .fb-sheet 닫힘 시간과 같아야 한다
+const CLOSE_MS = 400; // 나가는 움직임 길이. globals.css의 .fb-sheet 닫힘 시간과 같아야 한다
 const DISMISS_PX = 120; // 이만큼 끌어내리면 닫는다
 const FLICK = 0.11; // 이보다 빠르게(px/ms) 아래로 튕기면 거리가 짧아도 닫는다
 
