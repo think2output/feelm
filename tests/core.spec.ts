@@ -105,6 +105,42 @@ test.describe("핵심 흐름", () => {
   });
 });
 
+// 하-2: "그냥 골라 주세요"를 눌렀는데 위의 방향 칩이 눌린 것처럼 보이면 안 된다
+test.describe("방향을 고른 뒤 찾는 중 표시", () => {
+  /** 추천 응답을 늦춰서 찾는 중 화면을 볼 시간을 만든다 */
+  const slowRecommend = (page: import("@playwright/test").Page) =>
+    page.route("**/api/recommend", async (route) => {
+      await new Promise((r) => setTimeout(r, 1500));
+      await route.fallback();
+    });
+
+  test('"그냥 골라 주세요"를 누르면 칩은 켜지지 않고, 그 줄에 찾는 중 표시가 붙는다', async ({ page }) => {
+    await mockApi(page);
+    await slowRecommend(page);
+    await page.goto("/");
+    await send(page);
+    await skipButton(page).click();
+
+    await expect(page.getByRole("status").filter({ hasText: copy.reading.finding })).toBeVisible();
+    await expect(page.locator(".home-wait-glow")).toHaveCount(0); // 빛나는 칩이 없다
+    await expect(skipButton(page)).toBeDisabled();
+    await expect(skipButton(page).locator(".home-dots")).toBeVisible(); // 점 세 개는 누른 줄 옆에
+  });
+
+  test("칩을 직접 고르면 그 칩이 빛나고, 그냥 골라 주세요 줄은 사라진다", async ({ page }) => {
+    await mockApi(page);
+    await slowRecommend(page);
+    await page.goto("/");
+    await send(page);
+    await skipButton(page).waitFor();
+    await page.getByRole("list").filter({ has: skipButton(page) }).getByRole("button").first().click();
+
+    await expect(page.getByRole("status").filter({ hasText: copy.reading.finding })).toBeVisible();
+    await expect(page.locator(".home-wait-glow")).toHaveCount(1);
+    await expect(skipButton(page)).toHaveCount(0);
+  });
+});
+
 // 고르는 과정 연출: 다른 테스트는 움직임 줄이기 설정으로 짧게 넘기므로, 평소 설정으로 한 번 끝까지 본다
 test.describe("고르는 과정 연출", () => {
   test.use({ reducedMotion: "no-preference" });
