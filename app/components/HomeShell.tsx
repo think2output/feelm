@@ -666,7 +666,7 @@ export default function HomeShell() {
             />
           )}
 
-          {phase === "result" && result && <Result key={result.recommendation_id} result={result} onGo={goWatch} onRetry={retry} onFeedback={giveFeedback} onExpand={expandCandidates} onOpinion={giveOpinion} />}
+          {phase === "result" && result && <Result key={result.recommendation_id} result={result} hasMyOtt={(myOtt?.length ?? 0) > 0} onGo={goWatch} onRetry={retry} onFeedback={giveFeedback} onExpand={expandCandidates} onOpinion={giveOpinion} />}
         </div>
       </main>
     </div>
