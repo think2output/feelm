@@ -286,6 +286,51 @@
   }
 }
 
+/* 결과 화면의 앰비언트 글로우: 포스터 색이 카드 뒤로 번진다.
+   카드와 같은 크기의 포스터를 흐리게 한 것이라 영화마다 빛 색이 다르다. 흐림은 한 번만 그리고, 움직임은 opacity·transform만 쓴다(GPU 합성).
+   카드가 자리를 옮겨 온 뒤(0.5초)에 켜지고, 그다음부터 천천히 숨 쉰다 */
+.v1-ambient {
+  position: absolute;
+  inset: 0;
+  border-radius: 1rem;
+  background-size: cover;
+  background-position: center;
+  filter: blur(44px) saturate(1.6);
+  opacity: 0;
+  transform: scale(1.1);
+  pointer-events: none;
+  will-change: opacity, transform;
+  animation:
+    v1-ambient-in 1.4s var(--ease-linger) 0.45s forwards,
+    v1-ambient-breathe 7s ease-in-out 1.85s infinite alternate;
+}
+@keyframes v1-ambient-in {
+  to {
+    opacity: 0.7;
+  }
+}
+@keyframes v1-ambient-breathe {
+  from {
+    opacity: 0.7;
+    transform: scale(1.1);
+  }
+  to {
+    opacity: 0.45;
+    transform: scale(1.2);
+  }
+}
+/* 글로우가 있는 카드는 호박색 번짐 없이 가는 테두리만 둔다(포스터 색과 호박색이 섞여 탁해지지 않게) */
+.v1-chosen-line {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-amber-soft) 55%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v1-ambient {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
 /* 중-8 찾는 중(방향을 고른 뒤 AI를 기다리는 동안): 고른 칩이 숨 쉬듯 천천히 빛나고, 칩 오른쪽 점 세 개가 차례로 뛴다.
    "눌렸고, 지금 일하는 중"을 글자를 읽지 않아도 알 수 있게 한다. 반복 움직임이라 잔향 곡선 대신 부드러운 ease-in-out을 쓴다 */
 @keyframes v1-wait-glow {

@@ -81,9 +81,13 @@ export default function Result({ wide = false, noOtt = false, movie, considered,
 
       {/* 카드는 떠오르지 않는다: 고르는 과정에서 확정된 카드가 이 자리로 옮겨 와서 그대로 이어진다 */}
       <div className={`mt-4 flex flex-col items-center px-4 ${wide ? "lg:col-start-1 lg:px-0" : ""}`}>
+        {/* 앰비언트 글로우: 포스터를 흐리게 번지게 해서 카드 뒤에 깐다. 영화마다 빛 색이 달라지고, 카드가 자리를 잡은 뒤에 천천히 켜져서 숨 쉬듯 움직인다.
+            카드 밖의 형제 요소라서, 고르는 과정에서 카드가 옮겨 오는 움직임(v1-pick)에는 섞이지 않는다 */}
+        <div className="relative">
+          <span key={movie.id} aria-hidden className="v1-ambient" style={{ backgroundImage: `url(${movie.cover})` }} />
         <FeelCard
           movie={movie}
-          className="v1-chosen [view-transition-name:v1-pick]"
+          className="v1-chosen-line [view-transition-name:v1-pick]"
           meta={
             <p className="flex flex-wrap items-center gap-x-1.5 text-xs leading-5 text-ink">
               {movie.rating && (
@@ -104,6 +108,7 @@ export default function Result({ wide = false, noOtt = false, movie, considered,
             </p>
           }
         />
+        </div>
       </div>
 
       <div className={`rise mt-5 ${wide ? "lg:col-start-1" : ""}`} style={{ "--rise-delay": "0.2s" } as React.CSSProperties}>
