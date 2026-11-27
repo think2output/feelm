@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Ban, ChevronDown, ChevronRight, MessageCircle, RefreshCw, Star, ThumbsUp } from "lucide-react";
 import Orb from "@/components/Orb";
-import { DIRECTION_KIND, ERRORS, RESULT_INTRO, type Candidate, type OttId } from "@/data/v1";
+import { DIRECTION_KIND, ERRORS, OTTS, RESULT_INTRO, type Candidate, type OttId } from "@/data/v1";
 import { FeedbackFields } from "./FeedbackForm";
 import FeelCard from "./FeelCard";
 import WatchRow from "./WatchRow";
@@ -117,7 +117,16 @@ export default function Result({ wide = false, noOtt = false, movie, considered,
           </div>
         ) : (
           // 내 OTT에 있는 곳이 맨 앞에 온다(배포 사이트와 같다)
-          <WatchRow otts={[...movie.otts].sort((a, b) => Number(myOtts.includes(b)) - Number(myOtts.includes(a)))} mine={myOtts} title={movie.titleKo} wide={wide} />
+          <>
+            {/* 고른 OTT에 없어서 다른 OTT로 넓혀졌을 때만(OTT를 하나 이상 골랐고, 이 영화가 그중 어디에도 없을 때) 이유를 먼저 알린다 */}
+            {myOtts.length > 0 && !movie.otts.some((id) => myOtts.includes(id)) && (
+              <p role="note" className="mx-4 mb-3 text-sm leading-5 text-ink">
+                고른 곳엔 없어서, {movie.otts.map((id) => OTTS[id].name).join("·")}에서 볼 수 있는 영화로 찾았어요.
+              </p>
+            )}
+            {/* 내 OTT에 있는 곳이 맨 앞에 온다(배포 사이트와 같다) */}
+            <WatchRow otts={[...movie.otts].sort((a, b) => Number(myOtts.includes(b)) - Number(myOtts.includes(a)))} mine={myOtts} title={movie.titleKo} wide={wide} />
+          </>
         )}
       </div>
 
