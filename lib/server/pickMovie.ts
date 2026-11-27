@@ -1,8 +1,9 @@
 import "server-only";
 import type { ApiError, DirectionId, EmotionId, OttId, RecommendRequest, RecommendSuccess, Reject } from "@/types/api";
 import { ALWAYS_AVOID, DARK_THEMES, careFor, touchesAny } from "./care";
+import { getAudienceNotes } from "./audienceNotes";
 import { AiError, BudgetError, chatJson } from "./openai";
-import { rejectReason } from "./rejectReason";
+import { myOttFirst, rejectReason } from "./rejectReason";
 import { detailUrls, findMovie, movieInfo, type MovieInfo } from "./tmdb";
 import { pickOne, uniqueById } from "./variety";
 
@@ -80,7 +81,9 @@ async function getCandidates(req: RecommendRequest, avoidThemes: string[], deadl
   const ott = req.my_ott.length ? `\n사용자가 구독한 OTT: ${req.my_ott.map((o) => OTT_NAME[o]).join(", ")} (한국에서 이 OTT로 볼 수 있는 영화를 우선 고른다)` : "";
   // 이 브라우저에서 최근 추천한 영화는 AI에게 미리 알려 빼게 한다. 그래도 내면 아래 pickMovie에서 ID로 한 번 더 거른다.
   const seen = req.seen?.length ? `\n이미 추천한 영화(고르지 않는다): ${req.seen.map((s) => s.title).join(", ")}` : "";
-  const user = `사용자 문장: ${req.text}\n감정: ${req.emotion}\n원하는 것: ${DIRECTION_ASK[req.direction]}${ott}${seen}`;
+  // 싫어요한 영화도 같은 방식: AI가 후보 자리를 낭비하지 않게 미리 알리고, 아래에서 ID로 한 번 더 거른다(설계 문서 "싫어요한 영화는 다시 안 뜨게 하기").
+  const disliked = req.disliked?.length ? `\n사용자가 싫다고 한 영화(고르지 않는다): ${req.disliked.map((s) => s.title).join(", ")}` : "";
+  const user = `사용자 문장: ${req.text}\n감정: ${req.emotion}\n원하는 것: ${DIRECTION_ASK[req.direction]}${ott}${seen}${disliked}`;
   let failure: ApiError = "ai_invalid";
   for (let attempt = 0; attempt < 2; attempt++) {
     const left = deadline - Date.now();
@@ -119,8 +122,11 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
 
   // 후보를 동시에(병렬로) 확인한다. 못 찾은 영화·포스터/줄거리 없는 영화·성인물·피할 소재 영화는 버린다.
   // 한 후보에 TMDB를 여러 번 차례로 부르므로(검색 최대 2번 + 상세) 남은 시간 안에 못 끝난 후보는 버린다.
-  // 최근 추천받은 영화(seen)도 버린다. 추천작뿐 아니라 연출용 탈락 후보에도 다시 보이지 않게.
+  // 최근 추천받은 영화(seen)·싫어요한 영화(disliked)도 버린다. 추천작뿐 아니라 고민했던 후보에도 다시 보이지 않게.
+  // 싫어요 때문에 뺀 영화 수는 GA excluded_count로 보낸다(같은 영화가 두 번 걸려도 1편으로 셈).
   const seenIds = new Set((req.seen ?? []).map((s) => s.id));
+  const dislikedIds = new Set((req.disliked ?? []).map((s) => s.id));
+  const excluded = new Set<number>();
   const checkBudget = deadline - Date.now() - DETAIL_RESERVE_MS;
   const checked = (
     await Promise.all(
@@ -129,7 +135,8 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
           (async (): Promise<Checked | null> => {
             const id = await findMovie(c.title, c.original_title, c.year);
             const info = id ? await movieInfo(id) : null;
-            return info && !seenIds.has(info.id) && !touchesAny(info.keywords, avoid) ? { c, info } : null;
+            if (info && dislikedIds.has(info.id)) excluded.add(info.id);
+            return info && !seenIds.has(info.id) && !dislikedIds.has(info.id) && !touchesAny(info.keywords, avoid) ? { c, info } : null;
           })(),
           checkBudget,
           null,
@@ -137,6 +144,8 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
       ),
     )
   ).filter((x): x is Checked => x !== null);
+  // 지금 센다: 시간 초과로 버린 후보도 뒤늦게 끝나면 excluded에 더해지므로, 응답 직전에 읽으면 수가 부풀려진다
+  const excludedCount = excluded.size;
   // 제목이 달라도 같은 TMDB 영화면 하나만 남긴다(연출·고민했던 후보에 같은 영화가 겹치지 않게)
   const unique = uniqueById(checked, (m) => m.info.id);
   if (Date.now() > deadline) return { ok: false, error: "timeout" };
@@ -154,8 +163,8 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
   // 단 고른 OTT에 없어서 빠진 후보는 그 이유로 바꾼다. 추천작도 고른 OTT에 없으면(넓힌 경우) 바꾸지 않는다(rejectReason).
   // 확인된 영화만 쓰므로 포스터가 항상 있다. 모자라면 있는 만큼만(0편이면 화면이 연출을 건너뜀).
   const chosenOnMyOtt = mine(chosen);
-  const rejects: Reject[] = unique
-    .filter((m) => m !== chosen)
+  // 고른 OTT에 있는 후보를 먼저 채우고, 모자라면 없는 후보로 채운다(myOttFirst)
+  const rejects: Reject[] = myOttFirst(unique.filter((m) => m !== chosen), mine)
     .slice(0, REJECTS)
     .map((m) => ({
       id: m.info.id,
@@ -166,7 +175,11 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
 
   // 위키데이터에 작품 ID가 있는 OTT는 앱 상세 화면 주소로 바꾼다. 없으면 검색·TMDB 링크 그대로.
   // 전체 15초 안에서 남은 만큼만 기다린다. 못 받으면 검색·TMDB 링크로 보낸다.
-  const details = await within(detailUrls(movie.id), deadline - Date.now(), {});
+  // 관객 반응(미리 만들어 둔 유튜브 댓글 요약)도 같은 때 동시에 읽는다. 없거나 늦으면 칸 없이 보낸다(audienceNotes.ts).
+  const [details, audienceNotes] = await Promise.all([
+    within(detailUrls(movie.id), deadline - Date.now(), {}),
+    within(getAudienceNotes(movie.id), deadline - Date.now(), undefined),
+  ]);
   const providers = movie.providers.map((p) => ({
     ...p,
     ...(details[p.id] ? { url: details[p.id]!, link_type: "detail" as const } : {}),
@@ -180,12 +193,13 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
       emotion: req.emotion,
       direction: req.direction,
       message: ai.message,
-      movie: { ...movie, providers, reason: chosen.c.pick_reason },
+      movie: { ...movie, providers, reason: chosen.c.pick_reason, ...(audienceNotes ? { audience_notes: audienceNotes } : {}) },
       rejects,
       meta: {
         latency_ms: Date.now() - startedAt,
         cold_start: coldStart,
         on_my_ott: providers.some((p) => p.is_my_ott), // 가짜 응답과 같은 기준: 고른 OTT에 실제로 있을 때만 true
+        excluded_count: excludedCount,
       },
     },
   };

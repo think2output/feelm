@@ -17,7 +17,7 @@ type Props = {
   onRetry: () => void;
   /** 좋아요·싫어요를 눌렀을 때 (GA feedback_like / feedback_dislike) */
   onFeedback: (kind: Feedback) => void;
-  /** 고민했던 후보 2~3편. 서버가 아직 주지 않아서, 값이 올 때만 칸이 나온다 */
+  /** 고민했던 후보: 고르는 과정 연출에 나온 후보 그대로 0~4편 (HomeShell). 한 편도 없으면 칸이 나오지 않는다 */
   considered?: Considered[];
   /** 고민했던 후보를 펼쳤을 때 (GA candidates_expand) */
   onExpand?: () => void;
@@ -50,11 +50,11 @@ function formatVotes(n: number) {
 }
 
 // 결과 (딱 1편, v1 시안의 배치). 믿을 근거를 먼저 보여 주고 보러 가기는 그 바로 아래에 둔다.
-// 폰: 말 걸기 → 카드(제목 + 평점·상영시간·장르) → 볼 수 있는 곳(밀어서 고르는 보러 가기) → 고른 이유·줄거리 → 다시 추천받기
+// 폰: 말 걸기 → 카드(제목 + 평점·상영시간·장르) → 볼 수 있는 곳(밀어서 고르는 보러 가기) → 고른 이유·줄거리·관객 반응 → 다시 추천받기
 // 넓은 화면(1024px~): 왼쪽에 카드와 보러 가기, 오른쪽에 고른 이유부터 나머지.
 // 평점·상영시간은 없을 수 있다. 없으면 그 자리만 빠지고 배치는 그대로다.
 // 그 아래: 고민했던 후보(접어 둠) → 좋아요·싫어요.
-// 시안에 있는 본 사람의 한 줄은 서버 약속이 생기면 넣는다 (설계 문서 "공개 뒤").
+// 관객 반응("먼저 본 사람들")은 서버가 줄 때만(1~3줄) 줄거리 아래에 나온다. 없으면 칸 전체가 빠진다 (PRD 1.10.6).
 export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, considered = [], onExpand, onOpinion }: Props) {
   const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -66,6 +66,7 @@ export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, co
   const opinionSection = useRef<HTMLElement>(null);
   const inlineUsed = useRef(false);
   const m = result.movie;
+  const notes = m.audience_notes ?? [];
 
   const openOpinion = (e: MouseEvent<HTMLButtonElement>) => {
     onOpinion();
@@ -178,6 +179,25 @@ export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, co
             </dt>
             <dd className="mt-1 text-ink-muted">{m.overview}</dd>
           </div>
+          {/* 관객 반응: 유튜브 리뷰 댓글을 AI가 미리 요약한 문장. 지어낸 후기처럼 보이지 않게, 값이 없으면 제목과 "AI 요약" 표시까지 그리지 않는다.
+              보여 주기만 하는 칸이라 GA 이벤트는 없다 */}
+          {notes.length > 0 && (
+            <div>
+              <dt className="text-xs font-medium text-amber-soft">{copy.result.audienceTitle}</dt>
+              <dd className="mt-1 text-ink-muted">
+                <ul className="flex flex-col gap-1">
+                  {notes.map((note, i) => (
+                    // 점은 첫 줄 가운데 높이에 고정한다. 글이 두 줄로 넘어가도 둘째 줄이 점 아래로 들어가지 않고 글끼리 맞춰진다
+                    <li key={i} className="flex gap-2">
+                      <span aria-hidden className="mt-[9px] size-1 shrink-0 rounded-full bg-ink-muted" />
+                      <span className="min-w-0">{note}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-[11px] leading-normal">{copy.result.audienceSource}</p>
+              </dd>
+            </div>
+          )}
         </dl>
 
         {/* 고민했던 후보: 선택지가 아니라 고민의 흔적이라 포스터 없이 제목과 뺀 이유만, 눌러도 바뀌지 않는다 */}
@@ -190,20 +210,38 @@ export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, co
                 if (!open) onExpand?.();
                 setOpen((o) => !o);
               }}
-              className="flex min-h-12 w-full cursor-pointer items-center justify-between px-4 text-sm text-ink"
+              className="flex min-h-12 w-full cursor-pointer items-center justify-between rounded-2xl px-4 text-sm text-ink"
             >
               {copy.result.considered}
-              <ChevronDown size={18} aria-hidden className={`text-ink-muted transition-transform duration-300 motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />
+              {/* 화살표는 목록이 펼쳐지는 것과 같은 곡선으로 돈다. 따로 놀지 않고 한 동작으로 읽힌다 */}
+              <ChevronDown
+                size={18}
+                aria-hidden
+                className={`text-ink-muted transition-transform duration-500 ease-(--home-ease-linger) motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+              />
             </button>
-            {open && (
-              <ul className="flex flex-col gap-3 px-4 pb-4 text-sm leading-relaxed">
-                {considered.map((c) => (
-                  <li key={c.title}>
-                    <span className="font-medium">〈{c.title}〉</span> <span className="text-ink-muted">{c.reason}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
+            {/* 펼침: 의견 남기기의 제자리 펼침과 같은 움직임(home.css의 .home-fold)을 쓴다. 높이가 먼저 열리고 글이 조금 늦게 또렷해지며,
+                접을 때는 같은 길로 빨리 접힌다. 전에는 목록이 한 번에 튀어나와 아래 반응 카드가 툭 밀렸다.
+                접혀 있는 동안에는 초점이 들어가지 않고 화면 읽기 프로그램에도 읽히지 않는다 */}
+            <div
+              data-open={open}
+              inert={!open}
+              // 다 펼쳐진 뒤에 목록이 화면 아래로 잘려 있으면 보이는 곳까지만 내려간다
+              onTransitionEnd={(e) => {
+                if (open && e.target === e.currentTarget && e.propertyName === "grid-template-rows") e.currentTarget.scrollIntoView({ block: "nearest", behavior: "smooth" });
+              }}
+              className="home-fold grid scroll-mb-4"
+            >
+              <div className="min-h-0 overflow-hidden">
+                <ul className="flex flex-col gap-3 px-4 pb-4 text-sm leading-relaxed">
+                  {considered.map((c) => (
+                    <li key={c.title}>
+                      <span className="font-medium">〈{c.title}〉</span> <span className="text-ink-muted">{c.reason}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
           </div>
         )}
 

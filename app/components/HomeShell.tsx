@@ -3,17 +3,17 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { ArrowRight, CircleAlert, RotateCw } from "lucide-react";
-import { EMOTION_DIRECTIONS, EMOTIONS, type DirectionId, type EmotionId, type OttId, type Provider, type RecommendSuccess, type Reject, type SeenMovie } from "@/types/api";
+import { EMOTION_DIRECTIONS, EMOTIONS, MAX_DISLIKED, type DirectionId, type EmotionId, type OttId, type Provider, type RecommendSuccess, type Reject, type SeenMovie } from "@/types/api";
 import { copy } from "@/content/copy";
 import { requestEmotion, requestRecommend, warm, type ClientError } from "@/lib/client/api";
 import { MY_OTT_KEY, ottValue, setMyOttProperty, track } from "@/lib/client/analytics";
 import { nextRecIndex } from "@/lib/client/recIndex";
-import { SEEN_KEY, addSeen, cleanSeen } from "@/lib/client/seen";
+import { DISLIKED_KEY, SEEN_KEY, addSeen, cleanSeen } from "@/lib/client/seen";
 import { useStored } from "@/lib/client/storage";
 import FaceIcon from "./FaceIcon";
 import Orb, { type OrbState } from "./Orb";
 import OttPicker from "./OttPicker";
-import Picking from "./Picking";
+import Picking, { shownRejects } from "./Picking";
 import Result, { type Feedback } from "./Result";
 import "./home.css";
 
@@ -41,6 +41,13 @@ const FINDING_SLOW_MS = 3500;
 // 찾는 중에 칩이 흐려지고 살짝 물러나는 전환 (v1 시안: 확 들어와서 천천히 멈춘다)
 const WAIT_SHIFT: CSSProperties = { transitionDuration: "500ms", transitionTimingFunction: "cubic-bezier(0.1, 1, 0.1, 1)" };
 const NO_REJECTS: Reject[] = []; // 응답에 연출용 후보가 없을 때 쓰는 빈 목록 (매번 새로 만들지 않게 밖에 둔다)
+
+// 결과 화면의 "다른 후보도 고민했어요"에 넣을 후보: 고르는 과정 연출에 나온 후보 그대로다(0~4편, 우현 결정 11/27).
+// 연출에서 지나간 후보를 결과에서 다시 볼 수 있게 하는 칸이라, 연출과 같은 목록(shownRejects)을 쓴다.
+// 포스터 없이 제목과 뺀 이유만 넘긴다. 1편뿐이어도 보여 주고, 한 편도 없으면 칸 자체가 나오지 않는다
+function consideredOf(result: RecommendSuccess) {
+  return shownRejects(result.rejects ?? NO_REJECTS, result.movie.id).map((r) => ({ title: r.title, reason: r.reason }));
+}
 
 // 다시 시도해도 소용없는 오류(오늘은 쉬어요, 입력 문제)에는 "다시 시도" 버튼을 보여 주지 않는다
 const RETRYABLE: ClientError[] = ["timeout", "ai_invalid", "no_provider", "network"];
@@ -103,6 +110,13 @@ export default function HomeShell() {
   useEffect(() => {
     seen.current = cleanSeen(storedSeen); // 처음 읽었을 때와 다른 탭에서 바뀌었을 때
   }, [storedSeen]);
+  // "이 영화 제외하기"(싫어요)를 누른 영화. seen과 같은 방식으로 기억하고 보낸다(최대 MAX_DISLIKED편). 서버가 추천과 후보 모두에서 뺀다.
+  // ref에 두는 이유도 같다: 싫어요를 누른 직후 "다른 영화 추천"을 눌러도 그 요청에 방금 영화가 들어가야 한다
+  const [storedDisliked, saveDisliked] = useStored<unknown>(DISLIKED_KEY, null);
+  const disliked = useRef<SeenMovie[]>([]);
+  useEffect(() => {
+    disliked.current = cleanSeen(storedDisliked, MAX_DISLIKED);
+  }, [storedDisliked]);
 
   const seq = useRef(0); // 요청 번호. 오래된 응답이 새 화면을 덮어쓰지 못하게 한다
   const inFlight = useRef(false);
@@ -249,6 +263,8 @@ export default function HomeShell() {
           direction: choice.direction,
           // 최근 추천받은 영화. 없으면 칸 자체를 보내지 않는다
           ...(seen.current.length ? { seen: seen.current } : {}),
+          // 싫어요한 영화. 마찬가지로 없으면 칸 자체를 보내지 않는다
+          ...(disliked.current.length ? { disliked: disliked.current } : {}),
         });
         const waitMs = Math.round(performance.now() - startedAt);
         if (id !== seq.current) return;
@@ -269,6 +285,9 @@ export default function HomeShell() {
           client_wait_ms: opts.emotionWaitMs + waitMs,
           cold_start: res.meta.cold_start,
           on_my_ott: res.meta.on_my_ott,
+          // 싫어요 목록 때문에 서버가 뺀 후보 수. 서버가 값을 주지 않으면 보내지 않는다(track이 undefined를 뺀다).
+          // 0으로 채워 보내면 "세어 보니 0편"과 "세지 않았다"가 GA에서 구분되지 않는다
+          excluded_count: res.meta.excluded_count,
         });
         swap(() => {
           setPending(null);
@@ -299,6 +318,7 @@ export default function HomeShell() {
       movie_id: result.movie.id,
       rec_index: recIndex.current,
       on_my_ott: result.meta.on_my_ott,
+      excluded_count: result.meta.excluded_count, // recommend_success와 같은 값 (측정 계획서 4-3)
     });
     deepenHistory(2); // 결과에서 뒤로 가기를 누르면 방향 고르기로 돌아간다
     const show = () => {
@@ -457,13 +477,18 @@ export default function HomeShell() {
     clicked.current.add(id);
   };
 
-  // 좋아요·싫어요. 지금은 GA로만 보낸다. 서버 저장(/api/feedback)과 "싫어요한 영화 다시 안 뜨게 하기"는 서버 약속이 생기면 붙인다
+  // 좋아요·싫어요. GA로 보내고, 싫어요한 영화는 브라우저에 기억해 다음 추천 요청부터 뺀다(좋아요는 기억하지 않는다).
+  // 취소는 없다: 버튼은 한 번 누르면 다시 누를 수 없다. 서버 저장(/api/feedback)은 서버 약속이 생기면 붙인다
   const giveFeedback = (kind: Feedback) => {
     if (!result) return;
+    if (kind === "dislike") {
+      disliked.current = addSeen(disliked.current, { id: result.movie.id, title: result.movie.title }, MAX_DISLIKED);
+      saveDisliked(disliked.current);
+    }
     track(kind === "like" ? "feedback_like" : "feedback_dislike", { emotion: result.emotion, movie_id: result.movie.id });
   };
 
-  // "다른 후보도 고민했어요"를 펼쳤을 때. 칸은 서버가 후보를 보내 줄 때만 나온다
+  // "다른 후보도 고민했어요"를 펼쳤을 때. 칸은 서버가 후보(rejects)를 보내 줄 때만 나온다
   const expandCandidates = () => {
     if (result) track("candidates_expand", { rec_index: recIndex.current, emotion: result.emotion });
   };
@@ -796,7 +821,7 @@ export default function HomeShell() {
             />
           )}
 
-          {phase === "result" && result && <Result key={result.recommendation_id} result={result} hasMyOtt={(myOtt?.length ?? 0) > 0} onGo={goWatch} onRetry={retry} onFeedback={giveFeedback} onExpand={expandCandidates} onOpinion={giveOpinion} />}
+          {phase === "result" && result && <Result key={result.recommendation_id} result={result} hasMyOtt={(myOtt?.length ?? 0) > 0} onGo={goWatch} onRetry={retry} onFeedback={giveFeedback} considered={consideredOf(result)} onExpand={expandCandidates} onOpinion={giveOpinion} />}
         </div>
       </main>
     </div>
