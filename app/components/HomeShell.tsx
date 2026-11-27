@@ -33,6 +33,10 @@ const LEAVE_MS = 150; // 화면이 바뀔 때 나가는 내용이 흐려지는 �
 const MIN_READING_MS = 1500; // 응답이 빨라도 읽는 장면은 이만큼 보여 준다 (v1 시안 값)
 const MIN_FINDING_MS = 700; // 다시 추천받기에서 문구가 번쩍 지나가지 않게 하는 최소 시간
 const SLOW_AFTER_MS = 10_000; // 이만큼 넘게 기다리면 문구를 바꾼다
+// 중-8: 방향을 고른 뒤에는 더 일찍 문구를 바꿔, 멈춘 게 아니라 아직 일하는 중임을 다시 알린다 (v1 시안 값)
+const FINDING_SLOW_MS = 3500;
+// 찾는 중에 칩이 흐려지고 살짝 물러나는 전환 (v1 시안: 확 들어와서 천천히 멈춘다)
+const WAIT_SHIFT: CSSProperties = { transitionDuration: "500ms", transitionTimingFunction: "cubic-bezier(0.1, 1, 0.1, 1)" };
 const NO_REJECTS: Reject[] = []; // 응답에 연출용 후보가 없을 때 쓰는 빈 목록 (매번 새로 만들지 않게 밖에 둔다)
 
 // 다시 시도해도 소용없는 오류(오늘은 쉬어요, 입력 문제)에는 "다시 시도" 버튼을 보여 주지 않는다
@@ -201,9 +205,12 @@ export default function HomeShell() {
         });
 
       const startedAt = performance.now();
-      const slowTimer = window.setTimeout(() => {
-        if (id === seq.current) setSlow(true);
-      }, SLOW_AFTER_MS);
+      const slowTimer = window.setTimeout(
+        () => {
+          if (id === seq.current) setSlow(true);
+        },
+        opts.quiet ? FINDING_SLOW_MS : SLOW_AFTER_MS,
+      );
 
       try {
         const res = await requestRecommend({
@@ -564,21 +571,28 @@ export default function HomeShell() {
                             type="button"
                             disabled={pending !== null}
                             onClick={() => chooseDirection(dir, false)}
-                            className={`${chipBase} ${on ? chipOn : chipOff} relative w-full justify-center px-12 disabled:cursor-default ${pending && !on ? "opacity-50" : ""}`}
+                            style={pending ? WAIT_SHIFT : undefined}
+                            className={`${chipBase} ${on ? chipOn : chipOff} relative w-full justify-center px-12 disabled:cursor-default ${pending && !on ? "scale-[0.98] opacity-40" : ""}`}
                           >
+                            {/* 중-8 찾는 중: 고른 칩이 숨 쉬듯 빛나고, 오른쪽(표정 아이콘의 반대편)에서 점 세 개가 차례로 뛴다. 나머지 칩은 흐려지며 물러난다 */}
+                            {pending && on && (
+                              <>
+                                <span aria-hidden className="home-wait-glow" />
+                                <span aria-hidden className="home-dots absolute right-4 top-1/2 flex -translate-y-1/2 gap-1">
+                                  <span className="size-1.5 rounded-full bg-amber-soft" />
+                                  <span className="size-1.5 rounded-full bg-amber-soft" />
+                                  <span className="size-1.5 rounded-full bg-amber-soft" />
+                                </span>
+                              </>
+                            )}
                             <FaceIcon kind={dir} className="absolute left-4 top-1/2 -translate-y-1/2" />
                             {(copy.direction.labels[read.emotion] as Partial<Record<DirectionId, string>>)[dir]}
                           </button>
                         </li>
                       );
                     })}
-                    <li className="home-rise" style={delay(0.08 + EMOTION_DIRECTIONS[read.emotion].options.length * 0.06)}>
-                      {pending ? (
-                        // 방향을 고른 뒤 추천을 기다리는 동안: 화면은 그대로 두고 이 한 줄만 바뀐다
-                        <p role="status" className="flex min-h-11 items-center justify-center text-sm text-ink-muted">
-                          {slow ? copy.reading.slow : copy.reading.finding}
-                        </p>
-                      ) : (
+                    {!pending && (
+                      <li className="home-rise" style={delay(0.08 + EMOTION_DIRECTIONS[read.emotion].options.length * 0.06)}>
                         <button
                           type="button"
                           onClick={() => chooseDirection(read.guess ?? EMOTION_DIRECTIONS[read.emotion].default, true)}
@@ -586,11 +600,17 @@ export default function HomeShell() {
                         >
                           {copy.direction.skip}
                         </button>
-                      )}
-                    </li>
+                      </li>
+                    )}
                   </ul>
 
-                  {!pending && (
+                  {pending ? (
+                    // 방향을 고른 뒤 추천을 기다리는 동안: 화면은 그대로 두고 칩 아래에 이 한 줄이 뜬다.
+                    // 문구가 바뀌면 다시 떠올라서, 바뀐 걸 눈치챌 수 있다
+                    <p key={slow ? "slow" : "find"} role="status" className="home-rise mt-6 text-center font-serif text-lg leading-7">
+                      {slow ? copy.reading.slow : copy.reading.finding}
+                    </p>
+                  ) : (
                     <button type="button" onClick={wrongEmotion} className="mx-auto mt-auto min-h-11 cursor-pointer px-3 text-xs text-ink-muted underline underline-offset-4 hover:text-ink lg:mt-6">
                       {copy.direction.notThis}
                     </button>
