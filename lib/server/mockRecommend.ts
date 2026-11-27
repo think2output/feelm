@@ -59,8 +59,16 @@ const MOCK_REJECTS: Reject[] = [
   { id: 150540, title: "인사이드 아웃", poster_path: "/rMXHvHzpuYZXrJUhRVJ3TvDSwe5.jpg", reason: "[가짜 응답] 마음을 너무 들여다보게 될 것 같아요" },
 ];
 
+// 관객 반응 예시 3줄 (실제 댓글 요약 아님). 실제 값과 같은 규칙: 한 줄 40자 안, 원문 인용·스포일러 없음
+const MOCK_AUDIENCE_NOTES = [
+  "[가짜] 웃다가 어느 순간 숨죽이게 된다는 반응이 많아요",
+  "[가짜] 끝나고 한참 여운이 남는다는 이야기가 많아요",
+  "[가짜] 두 번째 볼 때 더 많이 보인다는 평이에요",
+];
+
 // 첫 배포 모양의 가짜 추천. 요청의 감정·방향을 그대로 돌려주고, 영화는 위와 같은 한 편이에요.
 // 화면이 "19" 배지를 확인할 수 있게, 문장이 "테스트:adult"면 adult_only를 true로 줘요.
+// 관객 반응은 기본으로 3줄을 주고, 문장이 "테스트:no_notes"면 칸을 빼서 화면의 칸 숨김을 볼 수 있게 해요.
 export function mockRecommend(req: RecommendRequest, coldStart: boolean, startedAt: number): RecommendSuccess {
   const providers = MOCK_MOVIE.providers.map((p) => ({ ...p, is_my_ott: req.my_ott.includes(p.id) }));
   return {
@@ -69,7 +77,12 @@ export function mockRecommend(req: RecommendRequest, coldStart: boolean, started
     emotion: req.emotion,
     direction: req.direction,
     message: `[가짜 응답] ${req.emotion} 마음에 ${req.direction} 쪽으로 골라 봤어요.`,
-    movie: { ...MOCK_MOVIE, providers, adult_only: req.text.trim() === "테스트:adult" },
+    movie: {
+      ...MOCK_MOVIE,
+      providers,
+      adult_only: req.text.trim() === "테스트:adult",
+      ...(req.text.trim() === "테스트:no_notes" ? {} : { audience_notes: MOCK_AUDIENCE_NOTES }),
+    },
     rejects: MOCK_REJECTS,
     meta: {
       latency_ms: Date.now() - startedAt,
