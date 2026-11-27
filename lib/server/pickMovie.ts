@@ -2,6 +2,7 @@ import "server-only";
 import type { ApiError, DirectionId, EmotionId, OttId, RecommendRequest, RecommendSuccess, Reject } from "@/types/api";
 import { ALWAYS_AVOID, DARK_THEMES, careFor, touchesAny } from "./care";
 import { AiError, BudgetError, chatJson } from "./openai";
+import { rejectReason } from "./rejectReason";
 import { detailUrls, findMovie, movieInfo, type MovieInfo } from "./tmdb";
 
 // 추천 (임시 로직: 설계 문서 "추천 흐름" 2~4번).
@@ -137,12 +138,18 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
 
   const { keywords, ...movie } = chosen.info; // keywords는 거르기에만 쓰고 응답에는 넣지 않는다
   void keywords;
-  // 연출용 "빠지는 후보": TMDB 확인을 통과한 나머지 후보를 AI 순위대로. 뺀 이유는 AI가 쓴 skip_reason.
+  // 연출용 "빠지는 후보": TMDB 확인을 통과한 나머지 후보를 AI 순위대로. 뺀 이유는 AI가 쓴 skip_reason,
+  // 단 고른 OTT에 없어서 빠진 후보는 그 이유로 바꾼다(rejectReason).
   // 확인된 영화만 쓰므로 포스터가 항상 있다. 모자라면 있는 만큼만(0편이면 화면이 연출을 건너뜀).
   const rejects: Reject[] = checked
     .filter((m) => m !== chosen)
     .slice(0, REJECTS)
-    .map((m) => ({ id: m.info.id, title: m.info.title, poster_path: m.info.poster_path, reason: m.c.skip_reason }));
+    .map((m) => ({
+      id: m.info.id,
+      title: m.info.title,
+      poster_path: m.info.poster_path,
+      reason: rejectReason(m.c.skip_reason, m.info.providers, req.my_ott),
+    }));
 
   // 위키데이터에 작품 ID가 있는 OTT는 앱 상세 화면 주소로 바꾼다. 없으면 검색·TMDB 링크 그대로.
   // 전체 15초 안에서 남은 만큼만 기다린다. 못 받으면 검색·TMDB 링크로 보낸다.
