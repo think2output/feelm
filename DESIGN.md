@@ -38,9 +38,10 @@
 ### 글꼴
 | 토큰 | 값 | 쓰는 곳 |
 |---|---|---|
-| `--font-sans` | `"Google Sans Flex Variable", "Pretendard Variable", Pretendard, system-ui, sans-serif` | 기본. Google Sans Flex에 한글이 없어서 한글은 Pretendard로 나와요 |
+| `--font-sans` | `"Pretendard Variable", Pretendard, system-ui, -apple-system, "Segoe UI", sans-serif` | 기본(본문). 한글·영문·숫자 모두 Pretendard로 나와요 |
 | `--font-serif` | `"Noto Serif KR", serif` | 인사말, 영화 제목, 대사 |
-| `--font-quote` | `"Cormorant Garamond", Georgia, serif` (이탤릭) | 영문 대사·제목 |
+
+글꼴은 이 두 개만 써요(QA 하-4). 둘 다 패키지로 사이트에 포함돼 있어서(`app/layout.tsx`) 기기에 깔려 있지 않아도 같은 글꼴로 보여요. 뒤에 적힌 시스템 글꼴은 글꼴 파일을 받기 전 잠깐만 쓰여요.
 
 한국어는 어절 중간에서 줄이 바뀌지 않게 `word-break: keep-all`을 써요.
 
