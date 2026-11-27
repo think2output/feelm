@@ -4,6 +4,7 @@ import { ALWAYS_AVOID, DARK_THEMES, careFor, touchesAny } from "./care";
 import { AiError, BudgetError, chatJson } from "./openai";
 import { rejectReason } from "./rejectReason";
 import { detailUrls, findMovie, movieInfo, type MovieInfo } from "./tmdb";
+import { pickOne } from "./variety";
 
 // 추천 (임시 로직: 설계 문서 "추천 흐름" 2~4번).
 // 순서: 피할 소재 계산 → AI가 후보 8편(getCandidates) → TMDB로 실제 영화 확인 → 거르기 → 1편.
@@ -46,6 +47,7 @@ function systemPrompt(avoidThemes: string[]) {
   return `너는 지금 기분에 맞는 영화를 골라 주는 큐레이터다. 반드시 JSON 하나로만 답한다.
 한국의 넷플릭스·티빙·쿠팡플레이·디즈니+·웨이브·왓챠에서 볼 수 있을 법한, 실제로 있는 영화만 고른다. 지어내지 않는다.
 후보는 정확히 ${CANDIDATES}편, 어울리는 순서대로. 서로 비슷한 영화만 몰리지 않게 한다.
+누구나 아는 대표작만 고르지 말고, 덜 알려졌지만 지금 기분에 잘 맞는 영화도 섞는다.
 ${avoidThemes.length ? `다음 소재가 중심인 영화는 고르지 않는다: ${avoidThemes.join(", ")}\n` : ""}각 후보: title(한국어 제목), original_title(원제, 원어 그대로), year(개봉 연도 숫자),
 pick_reason(이 영화를 추천하는 이유, 사용자 기분 기준 한 문장), skip_reason(이번엔 고르지 않을 때 이유, 한 문장).
 message: 사용자에게 건네는 말 한두 문장. 해요체. 영화 제목은 넣지 않는다.
@@ -74,7 +76,9 @@ function within<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
 async function getCandidates(req: RecommendRequest, avoidThemes: string[], deadline: number) {
   // 고른 OTT를 AI에게 알려 준다. 모르고 고르면 후보 8편이 모두 다른 OTT 영화라 넓혀지는 경우가 생겼다(QA 상-1).
   const ott = req.my_ott.length ? `\n사용자가 구독한 OTT: ${req.my_ott.map((o) => OTT_NAME[o]).join(", ")} (한국에서 이 OTT로 볼 수 있는 영화를 우선 고른다)` : "";
-  const user = `사용자 문장: ${req.text}\n감정: ${req.emotion}\n원하는 것: ${DIRECTION_ASK[req.direction]}${ott}`;
+  // 이 브라우저에서 최근 추천한 영화는 AI에게 미리 알려 빼게 한다. 그래도 내면 아래 pickMovie에서 ID로 한 번 더 거른다.
+  const seen = req.seen?.length ? `\n이미 추천한 영화(고르지 않는다): ${req.seen.map((s) => s.title).join(", ")}` : "";
+  const user = `사용자 문장: ${req.text}\n감정: ${req.emotion}\n원하는 것: ${DIRECTION_ASK[req.direction]}${ott}${seen}`;
   let failure: ApiError = "ai_invalid";
   for (let attempt = 0; attempt < 2; attempt++) {
     const left = deadline - Date.now();
@@ -113,6 +117,8 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
 
   // 후보를 동시에(병렬로) 확인한다. 못 찾은 영화·포스터/줄거리 없는 영화·성인물·피할 소재 영화는 버린다.
   // 한 후보에 TMDB를 여러 번 차례로 부르므로(검색 최대 2번 + 상세) 남은 시간 안에 못 끝난 후보는 버린다.
+  // 최근 추천받은 영화(seen)도 버린다. 추천작뿐 아니라 연출용 탈락 후보에도 다시 보이지 않게.
+  const seenIds = new Set((req.seen ?? []).map((s) => s.id));
   const checkBudget = deadline - Date.now() - DETAIL_RESERVE_MS;
   const checked = (
     await Promise.all(
@@ -121,7 +127,7 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
           (async (): Promise<Checked | null> => {
             const id = await findMovie(c.title, c.original_title, c.year);
             const info = id ? await movieInfo(id) : null;
-            return info && !touchesAny(info.keywords, avoid) ? { c, info } : null;
+            return info && !seenIds.has(info.id) && !touchesAny(info.keywords, avoid) ? { c, info } : null;
           })(),
           checkBudget,
           null,
@@ -133,7 +139,9 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
 
   // "상관없어요"(빈 배열)면 OTT로 거르지 않는다. 내 OTT에 없으면 국내 OTT 어디든 있는 영화로 넓힌다(조건 풀기 2단계).
   const mine = (m: Checked) => req.my_ott.length === 0 || m.info.providers.some((p) => req.my_ott.includes(p.id));
-  const chosen = checked.find((m) => m.info.providers.length > 0 && mine(m)) ?? checked.find((m) => m.info.providers.length > 0);
+  // AI 1등을 그대로 쓰지 않고 위쪽 몇 편 중 무작위로 고른다(같은 영화만 나오는 문제, variety.ts)
+  const onAnyOtt = (m: Checked) => m.info.providers.length > 0;
+  const chosen = pickOne(checked, (m) => onAnyOtt(m) && mine(m), onAnyOtt);
   if (!chosen) return { ok: false, error: "no_provider" };
 
   const { keywords, ...movie } = chosen.info; // keywords는 거르기에만 쓰고 응답에는 넣지 않는다
