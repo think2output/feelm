@@ -145,10 +145,16 @@ export type RecommendRequest = {
   // 이 브라우저에서 최근 추천받은 영화(최근 것부터 최대 20편). 서버가 이 영화들을 빼고 고른다.
   // 화면이 localStorage에 기억해 두었다가 보냄. 로그인이 없어 브라우저 단위. 없거나 빈 배열이면 빼지 않음
   seen?: SeenMovie[];
+  // 이 브라우저에서 "이 영화 제외하기"(싫어요)를 누른 영화(최근 것부터 최대 50편, 설계 문서 "싫어요한 영화는 다시 안 뜨게 하기").
+  // 서버가 추천 1편과 rejects 모두에서 빼고, AI에게도 후보로 내지 말라고 알린다.
+  // seen과 따로 두는 이유: 보관 편수가 다르고(20편/50편), 싫어요로 뺀 수(excluded_count)를 따로 세야 해서.
+  // 화면이 seen과 같은 방식으로 localStorage에 기억해 두었다가 보냄. 없거나 빈 배열이면 빼지 않음
+  disliked?: SeenMovie[];
 };
 
 export type SeenMovie = { id: number; title: string }; // id: TMDB 영화 ID(movie.id), title: 한국어 제목(movie.title)
 export const MAX_SEEN = 20;
+export const MAX_DISLIKED = 50;
 
 // ── ② 추천 응답 ───────────────────────────────────────────
 export type RecommendSuccess = {
@@ -172,6 +178,9 @@ export type RecommendSuccess = {
     latency_ms: number;
     cold_start: boolean;
     on_my_ott: boolean;
+    // 싫어요 목록(disliked) 때문에 뺀 AI 후보 수 → GA recommend_success의 excluded_count (설계 문서 Tracking 표).
+    // 화면 테스트의 가짜 응답이 깨지지 않게 선택 칸(?)으로 둔다. 서버는 항상 숫자로 보낸다(없으면 0).
+    excluded_count?: number;
   };
 };
 
