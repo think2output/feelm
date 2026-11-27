@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
-import { ArrowRight, Phone, RotateCw } from "lucide-react";
+import { ArrowRight, RotateCw } from "lucide-react";
 import { EMOTION_DIRECTIONS, EMOTIONS, type DirectionId, type EmotionId, type OttId, type Provider, type RecommendSuccess, type Reject } from "@/types/api";
 import { copy } from "@/content/copy";
 import { requestEmotion, requestRecommend, warm, type ClientError } from "@/lib/client/api";
@@ -669,20 +669,10 @@ export default function HomeShell() {
                 {copy.crisis.body}
               </p>
 
-              <div className={`home-rise mt-8 flex w-full flex-col items-center gap-3`} style={delay(0.16)}>
-                {/* 손가락으로 누르는 기기(전화를 걸 수 있는 폰): 누르면 바로 전화로 이어지는 버튼 */}
-                <a
-                  href="tel:109"
-                  className={`home-press hidden min-h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-amber text-base font-semibold text-black hover:bg-amber-soft [@media(pointer:coarse)]:flex`}
-                >
-                  <Phone size={18} aria-hidden />
-                  {copy.crisis.call}
-                </a>
-                {/* 마우스로 쓰는 기기(PC): 전화 버튼이 동작하지 않으니 번호를 크게 보여 준다 */}
-                <div className="flex flex-col items-center gap-1 [@media(pointer:coarse)]:hidden">
-                  <p className="font-serif text-5xl font-semibold leading-none text-amber-soft">109</p>
-                  <p className="mt-2 text-sm text-ink-muted">{copy.crisis.pcHint}</p>
-                </div>
+              {/* 109는 번호만 크게 안내한다. 폰·PC 모두 전화 걸기 버튼은 두지 않는다 (설계 문서 1.10.4, 11/27 PO 결정) */}
+              <div className={`home-rise mt-8 flex w-full flex-col items-center gap-1`} style={delay(0.16)}>
+                <p className="font-serif text-5xl font-semibold leading-none text-amber-soft">109</p>
+                <p className="mt-2 text-sm text-ink-muted">{copy.crisis.pcHint}</p>
               </div>
 
               {/* 같은 문장으로 위기 확인만 건너뛰고 감정 읽기부터 다시 한다 */}
