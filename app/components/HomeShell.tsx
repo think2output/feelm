@@ -33,6 +33,10 @@ const LEAVE_MS = 150; // 화면이 바뀔 때 나가는 내용이 흐려지는 �
 const MIN_READING_MS = 1500; // 응답이 빨라도 읽는 장면은 이만큼 보여 준다 (v1 시안 값)
 const MIN_FINDING_MS = 700; // 다시 추천받기에서 문구가 번쩍 지나가지 않게 하는 최소 시간
 const SLOW_AFTER_MS = 10_000; // 이만큼 넘게 기다리면 문구를 바꾼다
+// 중-8: 방향을 고른 뒤에는 더 일찍 문구를 바꿔, 멈춘 게 아니라 아직 일하는 중임을 다시 알린다 (v1 시안 값)
+const FINDING_SLOW_MS = 3500;
+// 찾는 중에 칩이 흐려지고 살짝 물러나는 전환 (v1 시안: 확 들어와서 천천히 멈춘다)
+const WAIT_SHIFT: CSSProperties = { transitionDuration: "500ms", transitionTimingFunction: "cubic-bezier(0.1, 1, 0.1, 1)" };
 const NO_REJECTS: Reject[] = []; // 응답에 연출용 후보가 없을 때 쓰는 빈 목록 (매번 새로 만들지 않게 밖에 둔다)
 
 // 다시 시도해도 소용없는 오류(오늘은 쉬어요, 입력 문제)에는 "다시 시도" 버튼을 보여 주지 않는다
@@ -43,6 +47,17 @@ const chipOff = "border-white/15 bg-surface/70 text-ink hover:border-amber/50 ho
 const chipOn = "border-amber bg-amber/10 text-amber-soft"; // 강조된 칩: AI가 짐작한 방향, 방금 고른 방향
 const chip = `${chipBase} ${chipOff}`;
 const delay = (s: number) => ({ "--rise-delay": `${s}s` }) as CSSProperties;
+
+// ── 뒤로 가기 (QA 중-6) ──
+// 주소는 그대로 두고 브라우저 방문 기록에 단계만 쌓는다. 그래야 뒤로 가기가 사이트 밖이 아니라 앞 단계로 간다.
+// 깊이 0 = 입력 화면, 1 = 문장을 보낸 뒤(읽는 중·방향 고르기·상담 안내·오류), 2 = 추천 결과
+// 사용자가 쓴 문장은 방문 기록에 넣지 않는다. 깊이 숫자만 넣는다.
+const historyDepth = () => (typeof window === "undefined" ? 0 : Number((window.history.state as { feelm?: number } | null)?.feelm ?? 0));
+// 앞 단계에서 더 깊은 단계로 처음 넘어갈 때만 한 칸 쌓는다. 같은 깊이 안에서 화면이 바뀔 때(다시 추천받기 등)는 쌓지 않는다
+const deepenHistory = (depth: number) => {
+  if (historyDepth() < depth) window.history.pushState({ feelm: depth }, "");
+};
+
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // 문장에서 읽은 감정 단어에만 밑줄을 긋는다 (v1 시안). 서버가 문장에 실제로 있는 단어만 보내 준다
@@ -86,6 +101,7 @@ export default function HomeShell() {
   const typed = useRef(false); // input_start는 처음 타이핑할 때 한 번만 보낸다
   const recIndex = useRef(0); // 이번 방문에서 몇 번째로 받은 추천인지 (GA rec_index). 첫 추천이 1
   const emotionWait = useRef(0); // 감정 읽기에 걸린 시간. 추천 대기 시간과 더해 client_wait_ms로 보낸다
+  const skipPop = useRef(false); // 코드가 직접 방문 기록을 되감을 때(처음으로) 그 한 번의 뒤로 가기 알림은 무시한다
 
   // 서버 미리 깨우기: 사용자가 입력하는 동안 서버가 준비되게 한다
   useEffect(() => {
@@ -128,6 +144,7 @@ export default function HomeShell() {
       // 사용자가 쓴 문장은 GA로 보내지 않는다. 입력 방식만 보낸다.
       // 위기 안내 뒤에 이어서 보낼 때는 다시 보내지 않는다: 문장 하나에 요청은 한 번만 센다 (서영 확인, 2026-11-26)
       if (!opts?.afterCrisis) track("recommend_request", { input_type: sent.chipId ? "chip" : "text" });
+      deepenHistory(1); // 여기서부터 뒤로 가기를 누르면 입력 화면으로 돌아온다
       swap(() => {
         setSaid(sent.text);
         setDraft("");
@@ -176,7 +193,8 @@ export default function HomeShell() {
         });
       } finally {
         window.clearTimeout(slowTimer);
-        inFlight.current = false;
+        // 그사이 취소됐다면(처음으로·뒤로 가기) 이미 풀어 두었고, 새 요청이 쓰고 있을 수 있으니 건드리지 않는다
+        if (id === seq.current) inFlight.current = false;
       }
     },
     [fail, swap],
@@ -201,9 +219,12 @@ export default function HomeShell() {
         });
 
       const startedAt = performance.now();
-      const slowTimer = window.setTimeout(() => {
-        if (id === seq.current) setSlow(true);
-      }, SLOW_AFTER_MS);
+      const slowTimer = window.setTimeout(
+        () => {
+          if (id === seq.current) setSlow(true);
+        },
+        opts.quiet ? FINDING_SLOW_MS : SLOW_AFTER_MS,
+      );
 
       try {
         const res = await requestRecommend({
@@ -240,7 +261,8 @@ export default function HomeShell() {
         });
       } finally {
         window.clearTimeout(slowTimer);
-        inFlight.current = false;
+        // 그사이 취소됐다면(처음으로·뒤로 가기) 이미 풀어 두었고, 새 요청이 쓰고 있을 수 있으니 건드리지 않는다
+        if (id === seq.current) inFlight.current = false;
       }
     },
     [fail, myOtt, swap],
@@ -259,6 +281,7 @@ export default function HomeShell() {
       rec_index: recIndex.current,
       on_my_ott: result.meta.on_my_ott,
     });
+    deepenHistory(2); // 결과에서 뒤로 가기를 누르면 방향 고르기로 돌아간다
     const show = () => {
       setPhase("result");
       scroller.current?.scrollTo(0, 0);
@@ -281,6 +304,7 @@ export default function HomeShell() {
   // 처음 화면으로. 진행 중인 응답이 있더라도 더는 화면을 바꾸지 못하게 한다
   const reset = () => {
     seq.current++;
+    inFlight.current = false; // 기다리던 응답은 버리므로, 바로 다시 보낼 수 있게 푼다
     swap(() => {
       setPhase("input");
       setSaid("");
@@ -289,7 +313,52 @@ export default function HomeShell() {
       setPending(null);
       setResult(null);
     });
+    // 방문 기록도 입력 화면 자리까지 되감는다. 그래야 여기서 뒤로 가기를 누르면 지나온 단계가 아니라 사이트 밖으로 나간다
+    const depth = historyDepth();
+    if (depth > 0) {
+      skipPop.current = true;
+      window.history.go(-depth);
+    }
   };
+
+  // 새로고침하면 화면은 입력으로 돌아오는데 방문 기록의 깊이는 남아 있다. 입력 화면 자리로 되감아 둘을 맞춘다
+  const rewound = useRef(false); // 개발 모드에서는 이 효과가 두 번 돌 수 있어서, 되감기는 한 번만 하게 막는다
+  useEffect(() => {
+    const depth = historyDepth();
+    if (depth > 0 && !rewound.current) {
+      rewound.current = true;
+      skipPop.current = true;
+      window.history.go(-depth);
+    }
+  }, []);
+
+  // 브라우저의 뒤로 가기·앞으로 가기: 그 깊이에 맞는 화면을 다시 보여 준다.
+  // 이미 본 화면을 다시 보는 것이라 GA 이벤트(direction_shown, result_view)는 다시 보내지 않고, 추천 회차(rec_index)도 올리지 않는다
+  useEffect(() => {
+    const onPop = () => {
+      if (skipPop.current) {
+        skipPop.current = false;
+        if (historyDepth() === 0) return; // 코드가 되감아 입력 화면 자리에 온 것. 화면은 이미 맞춰져 있다
+      }
+      // 기다리던 응답이 있어도 더는 화면을 바꾸지 못하게 하고, 바로 다시 보낼 수 있게 푼다
+      seq.current++;
+      inFlight.current = false;
+      const depth = historyDepth();
+      // 그 깊이에 보여 줄 내용이 없으면(읽은 감정·받은 추천이 없음) 한 칸 더 뒤로 간다
+      if ((depth === 1 && !read) || (depth >= 2 && !result)) {
+        window.history.back();
+        return;
+      }
+      swap(() => {
+        setPending(null);
+        setSlow(false);
+        setError(null);
+        setPhase(depth === 0 ? "input" : depth === 1 ? "direction" : "result");
+      });
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [read, result, swap]);
 
   // 오류 화면의 "다시 시도": 실패한 단계를 그대로 다시 한다
   const resend = () => {
@@ -564,21 +633,28 @@ export default function HomeShell() {
                             type="button"
                             disabled={pending !== null}
                             onClick={() => chooseDirection(dir, false)}
-                            className={`${chipBase} ${on ? chipOn : chipOff} relative w-full justify-center px-12 disabled:cursor-default ${pending && !on ? "opacity-50" : ""}`}
+                            style={pending ? WAIT_SHIFT : undefined}
+                            className={`${chipBase} ${on ? chipOn : chipOff} relative w-full justify-center px-12 disabled:cursor-default ${pending && !on ? "scale-[0.98] opacity-40" : ""}`}
                           >
+                            {/* 중-8 찾는 중: 고른 칩이 숨 쉬듯 빛나고, 오른쪽(표정 아이콘의 반대편)에서 점 세 개가 차례로 뛴다. 나머지 칩은 흐려지며 물러난다 */}
+                            {pending && on && (
+                              <>
+                                <span aria-hidden className="home-wait-glow" />
+                                <span aria-hidden className="home-dots absolute right-4 top-1/2 flex -translate-y-1/2 gap-1">
+                                  <span className="size-1.5 rounded-full bg-amber-soft" />
+                                  <span className="size-1.5 rounded-full bg-amber-soft" />
+                                  <span className="size-1.5 rounded-full bg-amber-soft" />
+                                </span>
+                              </>
+                            )}
                             <FaceIcon kind={dir} className="absolute left-4 top-1/2 -translate-y-1/2" />
                             {(copy.direction.labels[read.emotion] as Partial<Record<DirectionId, string>>)[dir]}
                           </button>
                         </li>
                       );
                     })}
-                    <li className="home-rise" style={delay(0.08 + EMOTION_DIRECTIONS[read.emotion].options.length * 0.06)}>
-                      {pending ? (
-                        // 방향을 고른 뒤 추천을 기다리는 동안: 화면은 그대로 두고 이 한 줄만 바뀐다
-                        <p role="status" className="flex min-h-11 items-center justify-center text-sm text-ink-muted">
-                          {slow ? copy.reading.slow : copy.reading.finding}
-                        </p>
-                      ) : (
+                    {!pending && (
+                      <li className="home-rise" style={delay(0.08 + EMOTION_DIRECTIONS[read.emotion].options.length * 0.06)}>
                         <button
                           type="button"
                           onClick={() => chooseDirection(read.guess ?? EMOTION_DIRECTIONS[read.emotion].default, true)}
@@ -586,11 +662,17 @@ export default function HomeShell() {
                         >
                           {copy.direction.skip}
                         </button>
-                      )}
-                    </li>
+                      </li>
+                    )}
                   </ul>
 
-                  {!pending && (
+                  {pending ? (
+                    // 방향을 고른 뒤 추천을 기다리는 동안: 화면은 그대로 두고 칩 아래에 이 한 줄이 뜬다.
+                    // 문구가 바뀌면 다시 떠올라서, 바뀐 걸 눈치챌 수 있다
+                    <p key={slow ? "slow" : "find"} role="status" className="home-rise mt-6 text-center font-serif text-lg leading-7">
+                      {slow ? copy.reading.slow : copy.reading.finding}
+                    </p>
+                  ) : (
                     <button type="button" onClick={wrongEmotion} className="mx-auto mt-auto min-h-11 cursor-pointer px-3 text-xs text-ink-muted underline underline-offset-4 hover:text-ink lg:mt-6">
                       {copy.direction.notThis}
                     </button>
