@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { ArrowRight, Phone, RotateCw } from "lucide-react";
-import { EMOTION_DIRECTIONS, EMOTIONS, type DirectionId, type EmotionId, type OttId, type Provider, type RecommendSuccess } from "@/types/api";
+import { EMOTION_DIRECTIONS, EMOTIONS, type DirectionId, type EmotionId, type OttId, type Provider, type RecommendSuccess, type Reject } from "@/types/api";
 import { copy } from "@/content/copy";
 import { requestEmotion, requestRecommend, warm, type ClientError } from "@/lib/client/api";
 import { MY_OTT_KEY, ottValue, setMyOttProperty, track } from "@/lib/client/analytics";
@@ -33,6 +33,7 @@ const LEAVE_MS = 150; // 화면이 바뀔 때 나가는 내용이 흐려지는 �
 const MIN_READING_MS = 1500; // 응답이 빨라도 읽는 장면은 이만큼 보여 준다 (v1 시안 값)
 const MIN_FINDING_MS = 700; // 다시 추천받기에서 문구가 번쩍 지나가지 않게 하는 최소 시간
 const SLOW_AFTER_MS = 10_000; // 이만큼 넘게 기다리면 문구를 바꾼다
+const NO_REJECTS: Reject[] = []; // 응답에 연출용 후보가 없을 때 쓰는 빈 목록 (매번 새로 만들지 않게 밖에 둔다)
 
 // 다시 시도해도 소용없는 오류(오늘은 쉬어요, 입력 문제)에는 "다시 시도" 버튼을 보여 주지 않는다
 const RETRYABLE: ClientError[] = ["timeout", "ai_invalid", "no_provider", "network"];
@@ -388,7 +389,8 @@ export default function HomeShell() {
     setMyOtt(next);
   };
 
-  const big = phase !== "picking"; // 고르는 과정에서는 오브가 작아져 위로 물러나고, 카드가 무대를 차지한다
+  // 고르는 과정에서는 오브가 작아져 위로 물러나고, 카드가 무대를 차지한다. 후보가 없어 연출을 건너뛸 때는 그대로 둔다
+  const big = phase !== "picking" || !result?.rejects?.length;
   const thinking = phase === "reading" || phase === "finding" || phase === "picking" || pending !== null;
   const orbState: OrbState = thinking ? "thinking" : phase === "direction" || phase === "emotionPick" ? "speaking" : "idle";
   const orbTop = phase === "input" ? 36 : 12;
@@ -654,7 +656,14 @@ export default function HomeShell() {
           )}
 
           {phase === "picking" && result && (
-            <Picking key={result.recommendation_id} title={result.movie.title} posterPath={result.movie.poster_path} onDone={showResult} />
+            <Picking
+              key={result.recommendation_id}
+              movieId={result.movie.id}
+              title={result.movie.title}
+              posterPath={result.movie.poster_path}
+              rejects={result.rejects ?? NO_REJECTS}
+              onDone={showResult}
+            />
           )}
 
           {phase === "result" && result && <Result key={result.recommendation_id} result={result} onGo={goWatch} onRetry={retry} onFeedback={giveFeedback} onExpand={expandCandidates} onOpinion={giveOpinion} />}

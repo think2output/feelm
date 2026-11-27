@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { SENTENCE, copy, emotionOk, goToResult, input, mockApi, overflowsSideways, provider, recommendOk, retryCard, send, skipButton } from "./helpers";
+import { SENTENCE, copy, emotionOk, goToResult, input, mockApi, overflowsSideways, provider, recommendOk, rejects, retryCard, send, skipButton } from "./helpers";
 
 // 핵심 흐름: 입력 → 방향 → 결과 → 보러 가기 (개발 가이드 7절 "배포 전마다")
 test.describe("핵심 흐름", () => {
@@ -119,6 +119,28 @@ test.describe("고르는 과정 연출", () => {
     await expect(page.getByRole("status").filter({ hasText: copy.picking.comparing(5) })).toBeVisible();
     await expect(page.getByRole("status").filter({ hasText: copy.picking.chosen })).toBeVisible({ timeout: 20_000 });
     await expect(retryCard(page)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("heading", { name: "기생충" })).toBeVisible();
+  });
+
+  test("서버가 준 후보가 2편이면 그 2편과 고른 영화만 비교한다", async ({ page }) => {
+    await mockApi(page, { recommend: recommendOk({}, { rejects: rejects(2) }) });
+    await page.goto("/");
+    await send(page);
+    await skipButton(page).click();
+
+    await expect(page.getByRole("status").filter({ hasText: copy.picking.comparing(3) })).toBeVisible();
+    // 들여다보는 후보의 제목과 서버가 준 뺀 이유가 떠오른다
+    await expect(page.getByText("오늘 기분과는 조금 달라서 뺐어요 1")).toBeVisible({ timeout: 10_000 });
+    await expect(retryCard(page)).toBeVisible({ timeout: 20_000 });
+  });
+
+  test("서버가 준 후보가 없으면 연출을 건너뛰고 바로 결과로 넘어간다", async ({ page }) => {
+    await mockApi(page, { recommend: recommendOk({}, { rejects: [] }) });
+    await page.goto("/");
+    await send(page);
+    await skipButton(page).click();
+
+    await expect(retryCard(page)).toBeVisible({ timeout: 5_000 });
     await expect(page.getByRole("heading", { name: "기생충" })).toBeVisible();
   });
 });
