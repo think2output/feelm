@@ -1,14 +1,26 @@
-// 1차 FEELM(movie_film)의 테마 목록을 그대로 옮겼다.
-// genres: TMDB 장르 id (| 는 OR)
-export type Theme = { id: string; label: string; desc: string; genres: string };
+// v1 테마 목록. 홈이 "지금 기분"을 묻기 때문에, 테마는 기분과 겹치지 않게 두 가지 질문으로 나눈다.
+//   when  — 언제 볼까요(상황)
+//   after — 어떤 여운이 남을까요(끝맛)
+// 장르 이름(로맨스·스릴러)을 그대로 쓰지 않고, 어둡고 무거운 테마(우울을 키우는 쪽)는 두지 않는다.
+// genres: TMDB 장르 id (| 는 OR). 지금 /api/themes는 장르로만 거른다.
+// rule: 실제로 고를 때 더해 볼 조건(러닝타임·키워드 등). 서버 담당이 확정할 예시라 화면에는 쓰지 않는다.
+export type ThemeGroup = "when" | "after";
+export type Theme = { id: string; group: ThemeGroup; label: string; desc: string; genres: string; rule?: string };
+
+export const THEME_GROUPS: { id: ThemeGroup; label: string }[] = [
+  { id: "when", label: "언제 볼까요" },
+  { id: "after", label: "어떤 여운이 남을까요" },
+];
 
 export const themes: Theme[] = [
-  { id: "romance", label: "설레는 사랑", desc: "마음이 말랑해지는 로맨스", genres: "10749" },
-  { id: "healing", label: "위로가 되는 이야기", desc: "조용히 안아주는 드라마", genres: "18|10751" },
-  { id: "trip", label: "떠나고 싶은 날", desc: "모험과 여행의 한가운데로", genres: "12|14" },
-  { id: "laugh", label: "웃고 싶은 날", desc: "가볍게 웃으며 보는 영화", genres: "35" },
-  { id: "night", label: "잠 못 드는 밤", desc: "몰입감 있는 스릴러·미스터리", genres: "53|9648" },
-  { id: "music", label: "음악이 있는 영화", desc: "귀로 먼저 기억되는 장면들", genres: "10402" },
+  { id: "after-work", group: "when", label: "퇴근하고 지친 밤", desc: "두 시간 안에 끝나는 가벼운 영화", genres: "35|10751", rule: "러닝타임 110분 이하" },
+  { id: "rainy", group: "when", label: "비 오는 날", desc: "창밖 빗소리와 어울리는 영화", genres: "18|10749", rule: "TMDB 키워드 '비(rain)'" },
+  { id: "dawn", group: "when", label: "잠 안 오는 새벽", desc: "불 끄고 혼자 빠져드는 영화", genres: "53|9648" },
+  { id: "weekend", group: "when", label: "아무 약속 없는 주말", desc: "길어도 좋은, 푹 빠지는 이야기", genres: "12|14", rule: "러닝타임 140분 이상" },
+  { id: "warm", group: "after", label: "마음이 데워지는 엔딩", desc: "다 보고 나면 따뜻해지는 영화", genres: "10751|18", rule: "평점 높은 순" },
+  { id: "linger", group: "after", label: "한참 멍해지는 영화", desc: "엔딩 크레딧까지 보게 되는 영화", genres: "18", rule: "평가 수 많고 평점 높은 순" },
+  { id: "relief", group: "after", label: "속이 뻥 뚫리는 영화", desc: "보고 나면 개운한 영화", genres: "28" },
+  { id: "flutter", group: "after", label: "설레는 채로 잠들기", desc: "자기 전에 보기 좋은 사랑 이야기", genres: "10749" },
 ];
 
 export type ThemeMovie = {
@@ -31,12 +43,14 @@ const SAMPLE: Record<string, ThemeMovie> = {
 };
 
 const SAMPLE_BY_THEME: Record<string, (keyof typeof SAMPLE)[]> = {
-  romance: ["eternal", "forest", "hachi", "inside"],
-  healing: ["forest", "hachi", "inside", "eternal"],
-  trip: ["forest", "inside", "lookup", "hachi"],
-  laugh: ["lookup", "inside", "forest", "hachi"],
-  night: ["oldboy", "lookup", "eternal", "hachi"],
-  music: ["inside", "eternal", "forest", "lookup"],
+  "after-work": ["lookup", "inside", "forest", "hachi"],
+  rainy: ["eternal", "forest", "hachi", "inside"],
+  dawn: ["oldboy", "eternal", "lookup", "inside"],
+  weekend: ["inside", "lookup", "oldboy", "forest"],
+  warm: ["hachi", "forest", "inside", "eternal"],
+  linger: ["eternal", "hachi", "oldboy", "forest"],
+  relief: ["oldboy", "lookup", "inside", "hachi"],
+  flutter: ["eternal", "forest", "inside", "hachi"],
 };
 
 export function sampleThemeMovies(themeId: string): ThemeMovie[] {

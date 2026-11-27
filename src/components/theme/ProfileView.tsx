@@ -11,7 +11,7 @@ type Props = { savedCount: number; onNavigate: (id: ProfileLink) => void };
 export default function ProfileView({ savedCount, onNavigate }: Props) {
   const links: { id: ProfileLink; label: string; desc: string; Icon: typeof Heart }[] = [
     { id: "saved", label: "찜한 영화", desc: `${savedCount}편`, Icon: Heart },
-    { id: "theme", label: "테마별 영화", desc: "6가지 테마", Icon: Clapperboard },
+    { id: "theme", label: "테마별 영화", desc: "8가지 테마", Icon: Clapperboard },
   ];
 
   return (

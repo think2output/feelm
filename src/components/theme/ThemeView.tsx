@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RotateCw } from "lucide-react";
-import { sampleThemeMovies, themes, type ThemeMovie } from "@/data/themes";
+import { sampleThemeMovies, THEME_GROUPS, themes, type ThemeMovie } from "@/data/themes";
 import ThemeMovieCard, { ThemeMovieCardSkeleton } from "./ThemeMovieCard";
 
 const ghostBtn =
@@ -77,22 +77,32 @@ export default function ThemeView({ isSaved, onToggleSave, sample = false }: Pro
         <p className="text-sm text-ink-muted">{theme.desc}</p>
       </header>
 
-      <div role="tablist" aria-label="테마 선택" className="no-scrollbar -mx-1 mb-5 flex gap-2 overflow-x-auto px-1 pb-1">
-        {themes.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={t.id === themeId}
-            onClick={() => setThemeId(t.id)}
-            className={`press min-h-11 shrink-0 cursor-pointer rounded-full border px-4 text-sm transition-colors duration-200 ${
-              t.id === themeId
-                ? "border-amber/60 bg-amber/15 font-medium text-amber-soft"
-                : "border-line bg-surface/70 text-ink-muted hover:border-amber/40 hover:text-ink"
-            }`}
-          >
-            {t.label}
-          </button>
+      {/* 두 줄: "언제 볼까요"(상황) · "어떤 여운이 남을까요"(끝맛). 줄 제목이 질문이라 칩을 다 읽지 않아도 고를 수 있다 */}
+      <div role="tablist" aria-label="테마 선택" className="mb-5 flex flex-col gap-3">
+        {THEME_GROUPS.map((g) => (
+          <div key={g.id} role="group" aria-label={g.label} className="flex flex-col gap-2">
+            <p className="text-xs font-medium text-ink-muted">{g.label}</p>
+            <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+              {themes
+                .filter((t) => t.group === g.id)
+                .map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={t.id === themeId}
+                    onClick={() => setThemeId(t.id)}
+                    className={`press min-h-11 shrink-0 cursor-pointer rounded-full border px-4 text-sm transition-colors duration-200 ${
+                      t.id === themeId
+                        ? "border-amber/60 bg-amber/15 font-medium text-amber-soft"
+                        : "border-line bg-surface/70 text-ink-muted hover:border-amber/40 hover:text-ink"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+            </div>
+          </div>
         ))}
       </div>
 
