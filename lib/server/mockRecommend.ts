@@ -69,8 +69,11 @@ const MOCK_AUDIENCE_NOTES = [
 // 첫 배포 모양의 가짜 추천. 요청의 감정·방향을 그대로 돌려주고, 영화는 위와 같은 한 편이에요.
 // 화면이 "19" 배지를 확인할 수 있게, 문장이 "테스트:adult"면 adult_only를 true로 줘요.
 // 관객 반응은 기본으로 3줄을 주고, 문장이 "테스트:no_notes"면 칸을 빼서 화면의 칸 숨김을 볼 수 있게 해요.
+// 싫어요 목록(disliked)에 있는 예시 후보는 빼고 뺀 수를 excluded_count로 줘요(실제 로직과 같은 규칙, 키 없이 화면 확인용).
 export function mockRecommend(req: RecommendRequest, coldStart: boolean, startedAt: number): RecommendSuccess {
   const providers = MOCK_MOVIE.providers.map((p) => ({ ...p, is_my_ott: req.my_ott.includes(p.id) }));
+  const dislikedIds = new Set((req.disliked ?? []).map((s) => s.id));
+  const rejects = MOCK_REJECTS.filter((r) => !dislikedIds.has(r.id));
   return {
     ok: true,
     recommendation_id: crypto.randomUUID(),
@@ -83,11 +86,12 @@ export function mockRecommend(req: RecommendRequest, coldStart: boolean, started
       adult_only: req.text.trim() === "테스트:adult",
       ...(req.text.trim() === "테스트:no_notes" ? {} : { audience_notes: MOCK_AUDIENCE_NOTES }),
     },
-    rejects: MOCK_REJECTS,
+    rejects,
     meta: {
       latency_ms: Date.now() - startedAt,
       cold_start: coldStart,
       on_my_ott: providers.some((p) => p.is_my_ott),
+      excluded_count: MOCK_REJECTS.length - rejects.length,
     },
   };
 }
