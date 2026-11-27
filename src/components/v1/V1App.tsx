@@ -16,14 +16,41 @@ import FaceIcon from "@/components/v1/FaceIcon";
 import FeedbackForm from "@/components/v1/FeedbackForm";
 import { SafariBar, StatusBar } from "@/components/v1/DeviceChrome";
 import { useSaved } from "@/lib/useSaved";
-import { CANDIDATES, CRISIS, DIRECTION_KIND, ERRORS, EXAMPLE_CHIPS, INPUT_MAX, isCrisis, MY_OTT_CHOICES, OTTS, readEmotion, type ErrorKind, type FailKind, type InputErrorKind, type OttId } from "@/data/v1";
+import { candidatesFor, CRISIS, DIRECTION_KIND, ERRORS, EXAMPLE_CHIPS, INPUT_MAX, isCrisis, MY_OTT_CHOICES, NO_MORE, OTTS, readEmotion, type Candidate, type DirectionKind, type ErrorKind, type FailKind, type InputErrorKind, type OttId } from "@/data/v1";
+
+// ── 보여 주고 고르게 하는 흐름(flow="show", 2026-11-27 태오 제안 시안) ──
+// 방향을 먼저 묻지 않는다. 문장에서 읽은 방향으로 바로 1편을 보여 주고, 결과 화면에서
+// "더 가볍게 · 더 깊게 · 짧은 걸로" 반응과 "이런 쪽은 어때요?" 방향 칩으로 좁혀 간다.
+// 근거: 사람은 원하는 걸 말하기보다 본 것을 평가하는 데 능하다(구성된 선호, 비평형 추천).
+// 방향 종류의 무게. 숫자가 작을수록 가볍다. "더 가볍게/더 깊게"는 같은 감정의 방향 중 가장 가까운 쪽으로 옮긴다
+const WEIGHT: Record<DirectionKind, number> = { laugh: 0, thrill: 1, rest: 2, shift: 2, energy: 3, vent: 3, comfort: 4, stay: 5, think: 5, cry: 6 };
+const weight = (dir: string) => WEIGHT[DIRECTION_KIND[dir] ?? "rest"];
+
+// 이 감정×방향 후보에서 아직 안 나온 영화로 다섯 장을 만든다(맨 앞이 추천).
+// shorterThan을 주면 그보다 짧은 영화 중 가장 짧은 것을 추천으로 올린다. 추천할 영화가 없으면 빈 배열
+// 다섯 장이 안 차면 앞에서 나왔던 영화로 뺀 후보 자리만 채운다(고르는 과정 카드 수를 맞추려고)
+function nextGroup(emotionId: string, dir: string, shown: string[], shorterThan?: number): Candidate[] {
+  const all: Candidate[] = [];
+  for (const c of candidatesFor(emotionId, dir).flat()) if (!all.some((a) => a.id === c.id)) all.push(c);
+  const fresh = all.filter((c) => !shown.includes(c.id));
+  if (shorterThan != null) {
+    const s = fresh.filter((c) => c.runtime < shorterThan).sort((a, b) => a.runtime - b.runtime)[0];
+    if (!s) return [];
+    fresh.splice(fresh.indexOf(s), 1);
+    fresh.unshift(s);
+  }
+  if (!fresh.length) return [];
+  const group = fresh.slice(0, 5);
+  for (const c of all) if (group.length < 5 && !group.includes(c)) group.push(c);
+  return group;
+}
 
 // crisis: 힘든 마음이 느껴지는 글이면 읽는 중으로 가기 전에 상담 안내가 먼저 나온다
 // input 입력 → reading 읽는 중 → direction 방향 한 번 묻기 → finding 영화 찾는 중 → picking 고르는 과정 → result 결과(1편)
 // finding: 배포 사이트에서 방향을 고른 뒤 AI가 답할 때까지 방향 화면에 "어울리는 영화를 찾고 있어요…"가 뜨는 단계(2026-11-27 맞춤)
 // "보고 나니 어때요?" 후기 화면은 팀과 다시 정하기로 해서 뺐다(2026-11-25)
 // error: 고르는 과정에서 실패했을 때(느림 · AI가 길을 잃음 · 연결 끊김)
-type Phase = "input" | "crisis" | "error" | "reading" | "direction" | "finding" | "picking" | "result";
+type Phase = "input" | "crisis" | "error" | "nomore" | "reading" | "direction" | "finding" | "picking" | "result";
 
 const READING_MS = 1500;
 // 시안에서 AI를 기다리는 척하는 시간. 배포 사이트의 실제 대기(보내고 결과까지 10초 안팎, QA 중-3)에 가깝게 6초로 둔다
@@ -32,7 +59,6 @@ const FINDING_MS = 6000;
 const FINDING_SLOW_MS = 3500;
 const MY_OTT_KEY = "feelm:v1:my-otts"; // 내 OTT는 이 브라우저에만 기억한다(배포 사이트처럼 다음에 와도 남는다)
 const LEAVE_MS = 150; // 화면이 바뀔 때 나가는 내용이 흐려지는 시간
-const LINEUP = 5; // 과정 연출에서 지나가는 카드 수(마지막 1장이 추천)
 
 const chip = (on: boolean) =>
   `flex min-h-11 shrink-0 cursor-pointer items-center rounded-full border px-3.5 text-sm press ${
@@ -47,7 +73,9 @@ const SAMPLE_SAID = "오늘 회사에서 혼나서 너무 지쳤어요";
 const INPUT_ERRORS: ErrorKind[] = ["invalid_input", "too_long", "rate_limited", "daily_cap"];
 
 // demo: 상태 화면 모음(/states)에서 오류 상태 하나를 처음부터 띄울 때 쓴다. 평소 화면에서는 넘기지 않는다
-export default function V1App({ web = false, demo }: { web?: boolean; demo?: ErrorKind }) {
+// flow: "ask"(지금 흐름, 방향을 먼저 묻는다) · "show"(방향을 묻지 않고 바로 보여 준 뒤 결과에서 좁혀 간다)
+export default function V1App({ web = false, demo, flow = "ask" }: { web?: boolean; demo?: ErrorKind; flow?: "ask" | "show" }) {
+  const showFlow = flow === "show";
   const demoInput = demo && INPUT_ERRORS.includes(demo) ? (demo as InputErrorKind) : null;
   const demoFail = demo === "timeout" || demo === "ai_invalid" || demo === "network" ? demo : null;
   // 웹 배치에서만 붙는 클래스. 모두 lg: 로 시작해서 좁은 화면에서는 폰 배치가 그대로 남는다
@@ -78,8 +106,7 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
   const [draft, setDraft] = useState(demo === "too_long" ? "오늘 하루가 너무 길었어요. ".repeat(40).slice(0, INPUT_MAX) : "");
   const [said, setSaid] = useState(demo && !demoInput ? SAMPLE_SAID : "");
   const [direction, setDirection] = useState(demo === "no_provider" ? "아무 생각 없이 쉬고 싶어요" : "");
-  const [shown, setShown] = useState<string[]>([]); // 이번 방문에서 이미 추천한 영화
-  const [pickId, setPickId] = useState(CANDIDATES[0].id);
+  const [round, setRound] = useState(0); // 몇 번째 후보 묶음인지. "다른 영화 추천"을 누를 때마다 1씩 늘어난다
   const timer = useRef<number | undefined>(undefined);
   const slowTimer = useRef<number | undefined>(undefined);
   const [slow, setSlow] = useState(false); // 찾는 중이 길어졌는지
@@ -108,16 +135,28 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
   };
 
   const read = useMemo(() => readEmotion(said), [said]);
-  const pick = CANDIDATES.find((c) => c.id === pickId) ?? CANDIDATES[0];
-  // 지나가는 카드: 고른 영화를 뺀 나머지에서 앞의 넉 장 → 마지막에 고른 한 장
-  const lineup = useMemo(() => [...CANDIDATES.filter((c) => c.id !== pickId).slice(0, LINEUP - 1), pick], [pickId, pick]);
-  const considered = lineup.slice(0, 3);
+  // 읽은 감정과 고른 방향에 맞는 후보 묶음들. 한 묶음은 다섯 편(맨 앞이 추천, 나머지 넷이 뺀 후보)이고 묶음끼리 영화가 겹치지 않는다.
+  // "다른 영화 추천"을 누르면 다음 묶음으로 넘어가서, 앞에서 후보로 나왔던 영화는 추천으로도 뺀 후보로도 다시 나오지 않는다
+  const rounds = useMemo(() => candidatesFor(read.emotion.id, direction), [read, direction]);
+  // show 흐름: 묶음 순서 대신 지금 보여 줄 다섯 장과, 앞에서 후보로 나왔던 영화 목록을 직접 들고 있는다
+  const [showGroup, setShowGroup] = useState<Candidate[] | null>(null);
+  const [shown, setShown] = useState<string[]>([]);
+  const group = showFlow && showGroup ? showGroup : rounds[Math.min(round, rounds.length - 1)];
+  const pick = group[0];
+  // 지나가는 카드: 뺀 후보 넉 장 → 마지막에 고른 한 장 (묶음이 바뀔 때만 새로 만든다. 매번 새로 만들면 고르는 과정 연출이 처음부터 다시 돈다)
+  const lineup = useMemo(() => [...group.slice(1), group[0]], [group]);
+  const considered = group.slice(1, 4);
 
   // 읽는 중 → 잠시 뒤 방향 질문
-  const startReading = () => {
+  // show 흐름은 방향을 묻지 않고, 문장에서 짐작한 방향(없으면 감정의 기본 방향)으로 바로 찾기 시작한다
+  const startReading = (value: string) => {
     setPhase("reading");
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setPhase("direction"), READING_MS);
+    timer.current = window.setTimeout(() => {
+      if (!showFlow) return setPhase("direction");
+      const r = readEmotion(value);
+      choose(r.guess ?? r.emotion.fallback, r.emotion.id);
+    }, READING_MS);
   };
 
   const send = (text: string) => {
@@ -129,19 +168,23 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
     swap(() => {
       setSaid(value);
       setDraft("");
-      setShown([]);
-      setPickId(CANDIDATES[0].id);
+      setRound(0);
       // 위기 표현이면 영화보다 상담 안내가 먼저다. "영화 추천 계속 볼게요"를 누르면 평소 흐름으로 이어진다
       if (isCrisis(value)) setPhase("crisis");
-      else startReading();
+      else startReading(value);
     });
   };
 
   // 방향을 고르면 화면은 그대로 두고 고른 칩만 켠 채 "어울리는 영화를 찾고 있어요…"를 띄운다. AI가 답하면 고르는 과정으로 간다
   // 중-8(QA 11/27, 우현 #2 "방향 칩을 누른 뒤 작동 중인지 모르겠어요"): 누른 칩이 숨 쉬듯 빛나고 칩 안에서 점 세 개가 뛴다.
   // 나머지 칩은 흐려지고, 오브는 생각하는 모습이 되고, 아래 문구는 시간이 지나면 바뀐다
-  const choose = (dir: string) => {
+  const choose = (dir: string, emotionId = read.emotion.id) => {
     setDirection(dir);
+    setRound(0);
+    if (showFlow) {
+      setShown([]);
+      setShowGroup(nextGroup(emotionId, dir, []));
+    }
     setSlow(false);
     setPhase("finding");
     window.clearTimeout(timer.current);
@@ -153,21 +196,44 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
   // 고르는 과정 → 결과: 확정된 카드가 결과 화면의 카드 자리로 옮겨 간다(View Transitions).
   // 지원하지 않는 브라우저와 움직임 줄이기 설정에서는 바로 바뀐다
   const toResult = useCallback(() => {
-    const show = () => {
-      setShown((s) => (s.includes(pickId) ? s : [...s, pickId]));
-      setPhase("result");
-    };
+    const show = () => setPhase("result");
     const doc = document as Document & { startViewTransition?: (update: () => void) => unknown };
     if (!doc.startViewTransition || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return show();
     doc.startViewTransition(() => flushSync(show));
-  }, [pickId]);
+  }, []);
 
-  // 다른 영화 추천: 같은 감정·같은 방향으로, 이미 보여 준 영화는 빼고 다시 고른다 (방향은 다시 묻지 않는다)
+  // 다른 영화 추천: 같은 감정·같은 방향으로, 앞에서 후보로 나왔던 영화를 모두 빼고 새 다섯 편에서 다시 고른다 (방향은 다시 묻지 않는다).
+  // 시안은 미리 뽑아 둔 묶음이 2~3개다. 다 쓰면 본 영화를 다시 꺼내지 않고 "다 보여 드렸어요" 안내를 띄운다
+  // show 흐름의 좁혀 가기: 방향을 옮기거나(더 가볍게·더 깊게·이런 쪽은 어때요?) 더 짧은 영화로(짧은 걸로) 다시 고른다.
+  // 지금 묶음의 다섯 편은 모두 '나왔던 영화'가 되어 다시 추천되지 않는다
+  const tuneTo = (dir: string, shorterThan?: number) => {
+    const seen = [...shown, ...group.map((c) => c.id)];
+    const next = nextGroup(read.emotion.id, dir, seen, shorterThan);
+    if (!next.length) return swap(() => setPhase("nomore"));
+    swap(() => {
+      setShown(seen);
+      setDirection(dir);
+      setShowGroup(next);
+      setNoOtt(false);
+      setPhase("picking");
+    });
+  };
+  const nearest = (lighter: boolean) => {
+    const now = weight(direction);
+    return read.emotion.directions
+      .filter((d) => d !== direction && (lighter ? weight(d) < now : weight(d) > now))
+      .sort((a, b) => Math.abs(weight(a) - now) - Math.abs(weight(b) - now))[0];
+  };
+  const lighterDir = showFlow ? nearest(true) : undefined;
+  const deeperDir = showFlow ? nearest(false) : undefined;
+  const canShorter = showFlow && nextGroup(read.emotion.id, direction, [...shown, ...group.map((c) => c.id)], pick.runtime).length > 0;
+
   const retry = () => {
-    const next = CANDIDATES.find((c) => !shown.includes(c.id) && c.id !== pickId) ?? CANDIDATES[0];
+    if (showFlow) return tuneTo(direction);
+    if (round + 1 >= rounds.length) return swap(() => setPhase("nomore"));
     swap(() => {
       setNoOtt(false);
-      setPickId(next.id);
+      setRound((n) => n + 1);
       setPhase("picking");
     });
   };
@@ -181,6 +247,8 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
       setNoOtt(false);
       setSaid("");
       setDirection("");
+      setShowGroup(null);
+      setShown([]);
     };
     // 다른 탭에서 로고를 누르면 바로 홈으로 간다. 홈 안에서는 내용이 흐려진 뒤 처음 화면이 나온다
     if (tab !== "home") {
@@ -189,7 +257,7 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
     } else swap(clear);
   };
 
-  const big = phase === "input" || phase === "crisis" || phase === "error" || phase === "reading" || phase === "direction" || phase === "finding";
+  const big = phase === "input" || phase === "crisis" || phase === "error" || phase === "nomore" || phase === "reading" || phase === "direction" || phase === "finding";
   const orbState: OrbState = phase === "reading" || phase === "finding" || phase === "picking" ? "thinking" : phase === "direction" ? "speaking" : "idle";
 
   return (
@@ -419,6 +487,16 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
                   <p role="status" className="mt-5 text-center font-serif text-lg leading-7">
                     이야기를 다시 읽고 있어요…
                   </p>
+                ) : showFlow ? (
+                  // show 흐름: 방향을 묻지 않는다. 읽은 마음만 보여 주고 바로 찾는다
+                  <div className="rise mt-5 text-center">
+                    <p className="font-serif text-xl leading-8">
+                      지금 마음이 <span className="text-amber-soft">{read.emotion.feel}</span>
+                    </p>
+                    <p key={slow ? "slow" : "find"} role="status" className="rise mt-6 font-serif text-lg leading-7">
+                      {slow ? "조금만 더 고민할게요" : "어울리는 영화를 찾고 있어요…"}
+                    </p>
+                  </div>
                 ) : (
                   <>
                     <div className="rise mt-5 text-center">
@@ -508,7 +586,7 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
                 {/* 이어가기는 눈에 덜 띄는 조용한 칩(Figma: 글자 ink-muted, 테두리 line) */}
                 <button
                   type="button"
-                  onClick={() => swap(startReading)}
+                  onClick={() => swap(() => startReading(said))}
                   className={`press mt-auto flex min-h-11 w-full cursor-pointer items-center justify-center rounded-full border border-line bg-surface/70 px-4 text-sm text-ink-muted transition-colors duration-200 hover:border-amber/50 hover:text-amber-soft ${w("lg:mt-10")}`}
                 >
                   {CRISIS.next}
@@ -537,13 +615,44 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
               </div>
             )}
 
-            {phase === "picking" && <Picking key={pickId} lineup={lineup} onDone={toResult} />}
+            {/* 다른 영화 추천을 거듭 눌러 보여 줄 영화가 없을 때: 실패 안내와 같은 자리, 같은 모양. 본 영화를 다시 꺼내지 않는다 */}
+            {phase === "nomore" && (
+              <div className="flex flex-1 flex-col items-center px-6 pb-6 text-center">
+                <p role="status" className="rise mt-6 whitespace-pre-line font-serif text-xl leading-8">
+                  {NO_MORE.message}
+                </p>
+                <button
+                  type="button"
+                  onClick={reset}
+                  className="rise press mt-8 inline-flex min-h-12 cursor-pointer items-center rounded-full bg-amber px-6 text-base font-semibold text-black hover:bg-amber-soft"
+                  style={{ "--rise-delay": "0.08s" } as React.CSSProperties}
+                >
+                  {NO_MORE.button}
+                </button>
+                <button type="button" onClick={() => swap(() => setPhase("result"))} className="mt-3 min-h-11 cursor-pointer px-3 text-sm text-ink-muted hover:text-ink">
+                  {NO_MORE.back}
+                </button>
+              </div>
+            )}
+
+            {phase === "picking" && <Picking key={pick.id} lineup={lineup} onDone={toResult} />}
 
             {phase === "result" && (
-              <Result key={pickId} wide={web} noOtt={noOtt} onFeedback={(opener) => {
+              <Result key={pick.id}wide={web} noOtt={noOtt} onFeedback={(opener) => {
                   feedbackOpener.current = opener;
                   setFeedbackOpen(true);
-                }} movie={pick} considered={considered} direction={direction} myOtts={myOtts} onRetry={retry} />
+                }} movie={pick} considered={considered} direction={direction} myOtts={myOtts} onRetry={retry}
+                tune={
+                  showFlow
+                    ? {
+                        lighter: lighterDir ? () => tuneTo(lighterDir) : undefined,
+                        deeper: deeperDir ? () => tuneTo(deeperDir) : undefined,
+                        shorter: canShorter ? () => tuneTo(direction, pick.runtime) : undefined,
+                        others: read.emotion.directions.filter((d) => d !== direction),
+                        onDirection: (d) => tuneTo(d),
+                      }
+                    : undefined
+                } />
             )}
             </div>
             </>

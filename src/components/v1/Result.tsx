@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Ban, ChevronDown, ChevronRight, MessageCircle, RefreshCw, Star, ThumbsUp } from "lucide-react";
+import { Ban, ChevronDown, ChevronRight, Feather, MessageCircle, RefreshCw, Star, ThumbsUp, Timer, Waves } from "lucide-react";
+import FaceIcon from "./FaceIcon";
 import Orb from "@/components/Orb";
 import { DIRECTION_KIND, ERRORS, OTTS, RESULT_INTRO, type Candidate, type OttId } from "@/data/v1";
+import { AUDIENCE, AUDIENCE_SOURCE, AUDIENCE_TITLE } from "@/data/v1-audience";
 import { FeedbackFields } from "./FeedbackForm";
 import FeelCard from "./FeelCard";
 import WatchRow from "./WatchRow";
@@ -24,7 +26,19 @@ type Props = {
   /** "의견 보내기"를 눌렀을 때 시트를 띄운다(모바일과 좁은 화면). 시트는 화면 전체를 덮어야 해서 부모가 띄운다.
    *  넓은 웹 화면에서는 이것을 부르지 않고, 버튼 바로 아래에 폼이 같은 칸 폭으로 펼쳐진다 */
   onFeedback: (opener: HTMLElement) => void;
+  /** 보여 주고 고르게 하는 흐름(/v1/show)에서만 넘긴다. 결과 바로 아래에서 반응으로 좁혀 가는 칸이 나온다.
+   *  옮길 곳이 없는 반응은 undefined라 버튼이 잠긴다 */
+  tune?: {
+    lighter?: () => void;
+    deeper?: () => void;
+    shorter?: () => void;
+    /** 같은 감정의 다른 방향 칩 */
+    others: string[];
+    onDirection: (dir: string) => void;
+  };
 };
+
+const tuneBtn = `press flex min-h-11 items-center justify-center gap-1.5 rounded-full border px-2 text-[13px] font-medium enabled:cursor-pointer enabled:border-white/15 enabled:text-ink enabled:hover:border-amber/50 enabled:hover:text-amber-soft disabled:border-white/10 disabled:text-ink-muted disabled:opacity-50`;
 
 // 반응 카드 세 칸(배포 사이트와 같은 모양): 아이콘 위, 글자 아래. 하나를 고르면 고른 칸만 켜지고 나머지 반응 칸은 잠긴다
 const react = (state: "idle" | "on" | "off") =>
@@ -39,7 +53,7 @@ const react = (state: "idle" | "on" | "off") =>
 // 첫 화면: 말 걸기 → 카드(제목 + 평점·상영시간·장르) → 볼 수 있는 곳(밀어서 고르는 보러 가기)
 // 그 아래: 고른 이유 · 줄거리 → 고민했던 후보 → 반응
 // 평점은 없을 수 있다(평가 100명 미만). 없으면 그 자리만 빠지고 배치는 그대로다.
-export default function Result({ wide = false, noOtt = false, movie, considered, direction, myOtts, onRetry, onFeedback }: Props) {
+export default function Result({ wide = false, noOtt = false, movie, considered, direction, myOtts, onRetry, onFeedback, tune }: Props) {
   const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState<"like" | "dislike" | null>(null);
   const [formOpen, setFormOpen] = useState(false); // 웹: 의견 폼이 제자리에 펼쳐져 있는지
@@ -135,6 +149,47 @@ export default function Result({ wide = false, noOtt = false, movie, considered,
         )}
       </div>
 
+      {/* 좁혀 가기(show 흐름): 원하는 걸 말로 하긴 어려워도 "이건 조금 아니야"는 바로 안다. 보여 준 1편에 반응해서 다음 1편을 고른다 */}
+      {tune && (
+        <section aria-labelledby="tune-q" className={`rise mt-6 px-4 ${wide ? "lg:col-start-1 lg:px-0" : ""}`} style={{ "--rise-delay": "0.28s" } as React.CSSProperties}>
+          <p id="tune-q" className="text-sm text-ink-muted">
+            조금 다르면 바로 바꿔 드릴게요
+          </p>
+          <div role="group" aria-labelledby="tune-q" className="mt-3 grid grid-cols-3 gap-2">
+            <button type="button" disabled={!tune.lighter} onClick={tune.lighter} className={tuneBtn}>
+              <Feather size={15} aria-hidden />더 가볍게
+            </button>
+            <button type="button" disabled={!tune.deeper} onClick={tune.deeper} className={tuneBtn}>
+              <Waves size={15} aria-hidden />더 깊게
+            </button>
+            <button type="button" disabled={!tune.shorter} onClick={tune.shorter} className={tuneBtn}>
+              <Timer size={15} aria-hidden />짧은 걸로
+            </button>
+          </div>
+          {tune.others.length > 0 && (
+            <>
+              <p id="tune-dir" className="mt-5 text-sm text-ink-muted">
+                이런 쪽은 어때요?
+              </p>
+              <ul aria-labelledby="tune-dir" className="mt-3 flex flex-wrap gap-2">
+                {tune.others.map((d) => (
+                  <li key={d}>
+                    <button
+                      type="button"
+                      onClick={() => tune.onDirection(d)}
+                      className="press flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-white/15 bg-surface/70 px-3.5 text-sm text-ink hover:border-amber/50 hover:text-amber-soft"
+                    >
+                      {DIRECTION_KIND[d] && <FaceIcon kind={DIRECTION_KIND[d]} size={20} />}
+                      {d}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
+
       <div className={`mt-6 flex flex-col px-4 ${wide ? "lg:col-start-2 lg:row-span-2 lg:row-start-2 lg:mt-4 lg:px-0" : ""}`}>
         <dl className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed">
           <div>
@@ -145,6 +200,20 @@ export default function Result({ wide = false, noOtt = false, movie, considered,
             <dt className="text-xs font-medium text-amber-soft">줄거리 · {movie.year}년 개봉</dt>
             <dd className="mt-1 text-ink-muted">{movie.overview}</dd>
           </div>
+          {/* 관객 반응(시안): 유튜브 리뷰 댓글을 AI가 요약한 2~3줄. 댓글이 없는 영화는 칸이 통째로 숨겨진다 */}
+          {AUDIENCE[movie.id] && (
+            <div>
+              <dt className="text-xs font-medium text-amber-soft">{AUDIENCE_TITLE}</dt>
+              <dd className="mt-1">
+                <ul className="list-disc space-y-1 pl-4 text-ink-muted marker:text-ink-muted/60">
+                  {AUDIENCE[movie.id].map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-[11px] leading-4 text-ink-muted/70">{AUDIENCE_SOURCE}</p>
+              </dd>
+            </div>
+          )}
         </dl>
 
         {/* 고민했던 후보: 선택지가 아니라 고민의 흔적이라 포스터 없이 제목과 뺀 이유만, 눌러도 바뀌지 않는다 */}

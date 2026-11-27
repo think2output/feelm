@@ -1,5 +1,7 @@
-// PRD(docs/designs/feelm-v1.md v1.8) 흐름을 보여 주는 시안용 예시 데이터.
-// 추천 API·TMDB와 연결하지 않았다. 평점·평가 수·후기·볼 수 있는 곳은 모두 화면 구성을 보여 주기 위한 예시 값이다.
+// PRD(docs/designs/feelm-v1.md v1.8) 흐름을 보여 주는 시안용 데이터.
+// 추천 API와 연결하지 않았다. 영화·포스터·평점·볼 수 있는 곳은 미리 뽑아 둔 값(v1-movies.ts, TMDB 기준)이고 실시간이 아니다.
+
+import { LINEUPS } from "./v1-movies";
 
 export const INPUT_MAX = 300;
 
@@ -137,6 +139,14 @@ export const ERRORS = {
   network: { message: "추천을 불러오지 못했어요.\n다시 해 볼까요?", button: "다시 시도" },
   no_provider: { message: "지금은 볼 수 있는 곳이 없어요.", button: "다른 영화 추천" },
 } as const;
+// "다른 영화 추천"을 거듭 눌러 이 감정·방향으로 보여 줄 영화를 다 보여 줬을 때의 안내(2026-11-27, 태오).
+// 서버 오류가 아니라서 ERRORS에 넣지 않았다. 뜨는 곳은 고르는 과정 자리이고, 앞에서 본 영화를 다시 꺼내지 않는다.
+export const NO_MORE = {
+  message: "이 마음에 맞는 영화는\n다 보여 드렸어요.",
+  button: "다른 마음으로 찾기",
+  back: "방금 영화 다시 보기",
+};
+
 export type ErrorKind = keyof typeof ERRORS;
 export type InputErrorKind = "invalid_input" | "too_long" | "rate_limited" | "daily_cap";
 export type FailKind = "timeout" | "ai_invalid" | "network";
@@ -239,8 +249,19 @@ export type Candidate = {
   otts: OttId[];
 };
 
-// 순위 순서. 맨 앞이 1순위다.
-export const CANDIDATES: Candidate[] = [
+// 감정과 방향에 맞는 후보 묶음들. 한 묶음은 다섯 편이고 맨 앞이 추천, 나머지 넷이 뺀 후보다.
+// 묶음끼리 영화가 겹치지 않아서, "다른 영화 추천"으로 다음 묶음을 쓰면 앞에서 후보였던 영화가 다시 나오지 않는다.
+// 무비 프로젝트(movie_film)에서 모아 둔 영화에 감정×방향 검색 문장을 돌려 미리 뽑아 둔 결과다(v1-movies.ts).
+// 문장이 달라도 감정과 방향이 같으면 같은 묶음이 나온다. 문장별로 다시 고르는 일은 실제 서버가 한다.
+export function candidatesFor(emotionId: string, direction: string): Candidate[][] {
+  return LINEUPS[`${emotionId}/${DIRECTION_KIND[direction]}`] ?? LINEUPS["tired/rest"];
+}
+
+// 랭킹 화면에서 쓰는 기본 목록(지침 + 쉬기의 첫 묶음)
+export const CANDIDATES: Candidate[] = LINEUPS["tired/rest"][0];
+
+// 무비 프로젝트의 영화를 넣기 전에 쓰던 예시 다섯 편. 포스터는 /images/drafts 에 있다. 지금은 화면에서 쓰지 않는다
+export const DRAFT_CANDIDATES: Candidate[] = [
   {
     id: "little-forest",
     titleKo: "리틀 포레스트",

@@ -5,7 +5,8 @@ import type { Candidate } from "@/data/v1";
 import FeelCard from "./FeelCard";
 
 // 카드 다섯 장이 떠 있는 자리: 무대 가운데에서 떨어진 거리(px), 크기, 기울기. 크기와 기울기가 서로 달라 깊이감이 생긴다.
-// 마지막 자리(오른쪽 아래)에 최종으로 고를 카드가 놓인다. 처음부터 가운데에 두면 결과가 미리 보이기 때문이다.
+// 최종으로 고를 카드가 놓이는 자리는 영화마다 다르다(slotOrder). 예전에는 늘 오른쪽 아래여서 두세 번 보면 결과가 미리 보였다(11/27 태오).
+// 가운데 자리(가장 큰 카드)에는 고를 카드를 두지 않는다. 처음부터 결과가 보이기 때문이다.
 // 회의(11/27, 민주): 모바일에서 카드가 작아 포스터가 잘 안 보여서 키웠다(폭 약 96~120px → 약 139~158px).
 // 좌표는 아래 무대(390×480) 기준이고, 들여다보며 커지고(×1.16) 둥실거려도(±9px) 무대 밖으로 나가지 않게 잡았다.
 const SLOTS = [
@@ -17,6 +18,34 @@ const SLOTS = [
 ];
 // 무대 크기. 화면이 이보다 좁거나 낮으면 무대 전체를 같은 비율로 줄여서 카드가 화면 밖으로 나가지 않게 한다.
 // 실제 폰(Safari 주소창이 있으면 높이 약 660px)에서는 높이가 먼저 모자라서, 위아래 카드를 조금 겹쳐 무대를 낮게 잡았다.
+// 카드 순서(i)마다 놓일 자리 번호. 고를 영화의 id로 정해서 묶음마다 자리가 달라진다.
+// 무작위로 섞지 않아서 새로 고침한 뒤 같은 흐름을 밟으면 같은 자리가 나온다(시연·스크린샷이 흔들리지 않게).
+// 짚는 순서는 그대로라 "마지막까지 남은 카드가 추천"은 유지된다
+const CORNERS = [0, 1, 3, 4]; // 가운데(2번) 자리를 뺀 네 귀퉁이
+const hashId = (id: string) => {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619) >>> 0;
+  return h;
+};
+// 바로 앞 고르는 과정에서 추천 카드가 놓였던 귀퉁이. 다시 고를 때 같은 자리가 연달아 나오지 않게 이 자리는 피한다
+// (귀퉁이가 넷뿐이라 그냥 두면 네 번에 한 번은 연달아 같은 자리가 된다)
+let lastPickSlot = -1;
+
+function slotOrder(lineup: Candidate[]): number[] {
+  let h = hashId(lineup[lineup.length - 1]?.id ?? "");
+  let pickSlot = CORNERS[h % CORNERS.length];
+  if (pickSlot === lastPickSlot) pickSlot = CORNERS[(CORNERS.indexOf(pickSlot) + 1 + (h % 3)) % CORNERS.length];
+  lastPickSlot = pickSlot;
+  const rest = [0, 1, 2, 3, 4].filter((s) => s !== pickSlot);
+  // 나머지 자리도 같은 값으로 섞는다(작은 난수 생성기)
+  for (let i = rest.length - 1; i > 0; i--) {
+    h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0;
+    const j = h % (i + 1);
+    [rest[i], rest[j]] = [rest[j], rest[i]];
+  }
+  return lineup.map((_, i) => (i === lineup.length - 1 ? pickSlot : rest[i % rest.length]));
+}
+
 const STAGE_W = 390;
 const STAGE_H = 448;
 const STAGE_GAP = 8; // 화면 양옆에 남기는 여백
@@ -107,6 +136,8 @@ export default function Picking({ lineup, onDone }: Props) {
   }, [rejects, lineup, onDone]);
 
   const reason = focus >= 0 ? lineup[focus] : null;
+  // 처음 그릴 때 한 번만 정한다(연출 중에 카드가 자리를 옮기지 않게)
+  const [slots] = useState(() => slotOrder(lineup));
 
   return (
     <div className="flex flex-1 flex-col items-center px-4 pb-2">
@@ -127,7 +158,7 @@ export default function Picking({ lineup, onDone }: Props) {
           style={{ width: STAGE_W, height: STAGE_H, transform: `translate(-50%, -50%) scale(${fit})` }}
         >
         {lineup.map((movie, i) => {
-          const slot = SLOTS[i % SLOTS.length];
+          const slot = SLOTS[slots[i]];
           const isPick = i === lineup.length - 1;
           const gone = i < out;
           const focused = i === focus && !gone;
