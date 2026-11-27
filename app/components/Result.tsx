@@ -17,7 +17,7 @@ type Props = {
   onRetry: () => void;
   /** 좋아요·싫어요를 눌렀을 때 (GA feedback_like / feedback_dislike) */
   onFeedback: (kind: Feedback) => void;
-  /** 고민했던 후보 2~3편. 서버가 아직 주지 않아서, 값이 올 때만 칸이 나온다 */
+  /** 고민했던 후보: 고르는 과정 연출에 나온 후보 그대로 0~4편 (HomeShell). 한 편도 없으면 칸이 나오지 않는다 */
   considered?: Considered[];
   /** 고민했던 후보를 펼쳤을 때 (GA candidates_expand) */
   onExpand?: () => void;
@@ -190,20 +190,38 @@ export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, co
                 if (!open) onExpand?.();
                 setOpen((o) => !o);
               }}
-              className="flex min-h-12 w-full cursor-pointer items-center justify-between px-4 text-sm text-ink"
+              className="flex min-h-12 w-full cursor-pointer items-center justify-between rounded-2xl px-4 text-sm text-ink"
             >
               {copy.result.considered}
-              <ChevronDown size={18} aria-hidden className={`text-ink-muted transition-transform duration-300 motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />
+              {/* 화살표는 목록이 펼쳐지는 것과 같은 곡선으로 돈다. 따로 놀지 않고 한 동작으로 읽힌다 */}
+              <ChevronDown
+                size={18}
+                aria-hidden
+                className={`text-ink-muted transition-transform duration-500 ease-(--home-ease-linger) motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+              />
             </button>
-            {open && (
-              <ul className="flex flex-col gap-3 px-4 pb-4 text-sm leading-relaxed">
-                {considered.map((c) => (
-                  <li key={c.title}>
-                    <span className="font-medium">〈{c.title}〉</span> <span className="text-ink-muted">{c.reason}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
+            {/* 펼침: 의견 남기기의 제자리 펼침과 같은 움직임(home.css의 .home-fold)을 쓴다. 높이가 먼저 열리고 글이 조금 늦게 또렷해지며,
+                접을 때는 같은 길로 빨리 접힌다. 전에는 목록이 한 번에 튀어나와 아래 반응 카드가 툭 밀렸다.
+                접혀 있는 동안에는 초점이 들어가지 않고 화면 읽기 프로그램에도 읽히지 않는다 */}
+            <div
+              data-open={open}
+              inert={!open}
+              // 다 펼쳐진 뒤에 목록이 화면 아래로 잘려 있으면 보이는 곳까지만 내려간다
+              onTransitionEnd={(e) => {
+                if (open && e.target === e.currentTarget && e.propertyName === "grid-template-rows") e.currentTarget.scrollIntoView({ block: "nearest", behavior: "smooth" });
+              }}
+              className="home-fold grid scroll-mb-4"
+            >
+              <div className="min-h-0 overflow-hidden">
+                <ul className="flex flex-col gap-3 px-4 pb-4 text-sm leading-relaxed">
+                  {considered.map((c) => (
+                    <li key={c.title}>
+                      <span className="font-medium">〈{c.title}〉</span> <span className="text-ink-muted">{c.reason}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
           </div>
         )}
 

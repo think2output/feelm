@@ -24,6 +24,14 @@ const STAGE_GAP = 8; // 화면 양옆에 남기는 여백
 const PICK_SLOT = SLOTS.length - 1; // 최종으로 고를 카드의 자리
 const MAX_REJECTS = SLOTS.length - 1; // 빠지는 후보는 많아야 네 장
 
+/**
+ * 연출에 실제로 나오는 후보. 추천받은 영화는 서버가 미리 빼 주지만, 같은 영화가 두 장 떠 있지 않게 한 번 더 거른다.
+ * 결과 화면의 "다른 후보도 고민했어요"도 이 목록을 그대로 쓴다. 연출에서 지나간 후보를 결과에서 다시 볼 수 있어야 해서다.
+ */
+export function shownRejects(rejects: Reject[], movieId: number): Reject[] {
+  return rejects.filter((r) => r.id !== movieId).slice(0, MAX_REJECTS);
+}
+
 // 전체 빠르기 (v1 시안 값). 1이 처음 만든 박자이고, 0.5면 모든 것이 절반 속도로 흐른다.
 // 장면의 길이만이 아니라 전환·떠오름·둥실거림·고리까지 같은 비율로 늘려서, 빨라지고 느려지는 곡선의 모양이 그대로 유지된다.
 const SPEED = 0.5;
@@ -82,8 +90,7 @@ export default function Picking({ movieId, title, posterPath, rejects, onDone }:
   const [out, setOut] = useState(0); // 빠진 카드 수 (앞에서부터)
   const [stage, setStage] = useState<"floating" | "moving" | "chosen">("floating");
 
-  // 추천받은 영화는 서버가 미리 빼 주지만, 같은 영화가 두 장 떠 있지 않게 한 번 더 거른다
-  const list = useMemo(() => rejects.filter((r) => r.id !== movieId).slice(0, MAX_REJECTS), [rejects, movieId]);
+  const list = useMemo(() => shownRejects(rejects, movieId), [rejects, movieId]);
   const count = list.length;
   const total = count + 1;
 
