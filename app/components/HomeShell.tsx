@@ -87,6 +87,8 @@ export default function HomeShell() {
   const [error, setError] = useState<ClientError | null>(null);
   const [read, setRead] = useState<Read | null>(null); // 읽은(또는 사용자가 직접 고른) 감정
   const [pending, setPending] = useState<DirectionId | null>(null); // 방향을 고르고 추천을 기다리는 중이면 그 방향
+  // 하-2: 칩을 직접 고르지 않고 "그냥 골라 주세요"로 넘어갔는지. 이때는 칩이 아니라 그 줄에 "찾는 중" 표시를 한다
+  const [skipped, setSkipped] = useState(false);
   const [result, setResult] = useState<RecommendSuccess | null>(null);
   const [leaving, setLeaving] = useState(false);
   // 내 OTT는 브라우저에 기억한다. null = 아직 고른 적 없음, 빈 배열 = "상관없어요"
@@ -413,6 +415,7 @@ export default function HomeShell() {
       has_guess: read.guess !== null,
       matched_guess: !isSkip && read.guess === direction,
     });
+    setSkipped(isSkip);
     void recommend({ emotion: read.emotion, direction }, { quiet: true, emotionWaitMs: emotionWait.current });
   };
 
@@ -645,8 +648,10 @@ export default function HomeShell() {
 
                   <ul aria-labelledby="dir-q" className="mt-6 flex flex-col items-stretch gap-2">
                     {EMOTION_DIRECTIONS[read.emotion].options.map((dir, i) => {
-                      // AI가 문장에서 짐작한 방향은 미리 강조해 둔다. 맞아도 한 번은 묻는다. 고른 뒤에는 고른 칩만 강조한다
-                      const on = pending ? pending === dir : read.guess === dir;
+                      // AI가 문장에서 짐작한 방향은 미리 강조해 둔다. 맞아도 한 번은 묻는다. 고른 뒤에는 고른 칩만 강조한다.
+                      // 하-2(QA 11/27 "그냥 골라 주세요를 누르면 위 칩이 저절로 눌린 것처럼 보여요"):
+                      // 건너뛰었을 때는 어떤 칩도 켜지 않는다. 서버에는 짐작한 방향을 보내지만, 사용자가 누른 건 칩이 아니기 때문이다
+                      const on = pending ? !skipped && pending === dir : read.guess === dir;
                       return (
                         <li key={dir} className="home-rise" style={delay(0.08 + i * 0.06)}>
                           {/* 왼쪽 표정은 방향의 종류를 한눈에 알려 준다 */}
@@ -674,14 +679,26 @@ export default function HomeShell() {
                         </li>
                       );
                     })}
-                    {!pending && (
+                    {/* 칩을 골랐으면 이 줄은 사라지고, 이 줄을 눌렀으면 이 줄이 "누른 곳"으로 남는다: 글자가 켜지고 옆에서 점 세 개가 뛴다.
+                        점은 글자 옆에 겹쳐 놓아서, 나타날 때 글자가 옆으로 밀리지 않는다 */}
+                    {(!pending || skipped) && (
                       <li className="home-rise" style={delay(0.08 + EMOTION_DIRECTIONS[read.emotion].options.length * 0.06)}>
                         <button
                           type="button"
+                          disabled={pending !== null}
                           onClick={() => chooseDirection(read.guess ?? EMOTION_DIRECTIONS[read.emotion].default, true)}
-                          className="flex min-h-11 w-full cursor-pointer items-center justify-center rounded-full text-sm text-ink-muted transition-colors duration-200 hover:text-ink"
+                          className={`flex min-h-11 w-full cursor-pointer items-center justify-center rounded-full text-sm transition-colors duration-200 disabled:cursor-default ${pending ? "text-amber-soft" : "text-ink-muted hover:text-ink"}`}
                         >
-                          {copy.direction.skip}
+                          <span className="relative">
+                            {copy.direction.skip}
+                            {pending && (
+                              <span aria-hidden className="home-dots absolute left-full top-1/2 ml-2.5 flex -translate-y-1/2 gap-1">
+                                <span className="size-1.5 rounded-full bg-amber-soft" />
+                                <span className="size-1.5 rounded-full bg-amber-soft" />
+                                <span className="size-1.5 rounded-full bg-amber-soft" />
+                              </span>
+                            )}
+                          </span>
                         </button>
                       </li>
                     )}
