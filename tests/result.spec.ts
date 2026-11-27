@@ -124,6 +124,83 @@ test.describe("반응 카드", () => {
 });
 
 // 고민했던 후보: 고르는 과정 연출에 나온 후보를 결과 화면에서 글로 다시 볼 수 있다 (연출과 같은 0~4편, 0편이면 숨김)
+// 관객 반응 (PRD 1.10.6): 유튜브 리뷰 댓글을 AI가 요약한 0~3줄. 정보 상자의 줄거리 아래에 나오고, 없으면 칸 전체를 숨긴다
+test.describe("관객 반응 (먼저 본 사람들)", () => {
+  const NOTES = ["잔잔해서 쉬는 날 보기 좋았다는 반응이 많아요", "음식 장면이 마음을 편하게 해 준대요", "큰 사건 없이 흘러가서 심심하다는 사람도 있어요"];
+  const title = (page: import("@playwright/test").Page) => page.getByText(copy.result.audienceTitle, { exact: true });
+  const source = (page: import("@playwright/test").Page) => page.getByText(copy.result.audienceSource, { exact: true });
+  /** 정보 상자에서 "먼저 본 사람들" 항목 */
+  const box = (page: import("@playwright/test").Page) => page.locator("dl > div").filter({ has: title(page) });
+
+  test('3줄이 오면 제목, 항목 3개, "AI 요약" 표시가 줄거리 아래에 보인다', async ({ page }) => {
+    await mockApi(page, { recommend: recommendOk({ audience_notes: NOTES }) });
+    await goToResult(page);
+
+    await expect(title(page)).toBeVisible();
+    await expect(box(page).getByRole("listitem")).toHaveText(NOTES);
+    await expect(source(page)).toBeVisible();
+    // 정보 상자의 세 번째 항목이다: 고른 이유 → 줄거리 → 먼저 본 사람들
+    const terms = await page.locator("dl > div > dt").allTextContents();
+    expect(terms).toHaveLength(3);
+    expect(terms[0]).toBe(copy.result.reason);
+    expect(terms[1]).toContain(copy.result.overview);
+    expect(terms[2]).toBe(copy.result.audienceTitle);
+  });
+
+  test("1줄만 와도 칸이 보인다", async ({ page }) => {
+    await mockApi(page, { recommend: recommendOk({ audience_notes: NOTES.slice(0, 1) }) });
+    await goToResult(page);
+
+    await expect(title(page)).toBeVisible();
+    await expect(box(page).getByRole("listitem")).toHaveText(NOTES.slice(0, 1));
+    await expect(source(page)).toBeVisible();
+  });
+
+  for (const [name, movie] of [
+    ["칸이 없을 때", {}],
+    ["빈 배열일 때", { audience_notes: [] as string[] }],
+  ] as const) {
+    test(`${name}는 제목과 "AI 요약" 표시까지 아무것도 보이지 않는다`, async ({ page }) => {
+      await mockApi(page, { recommend: recommendOk(movie) });
+      await goToResult(page);
+
+      await expect(title(page)).toHaveCount(0);
+      await expect(source(page)).toHaveCount(0);
+      await expect(page.locator("dl > div")).toHaveCount(2); // 고른 이유, 줄거리만
+    });
+  }
+
+  test("40자를 꽉 채운 3줄이 와도 가로로 넘치지 않고, 줄이 바뀐 글이 점 아래로 들어가지 않는다", async ({ page }) => {
+    const long = ["가", "나", "다"].map((ch) => ch.repeat(40)); // 띄어쓰기 없는 40자: 줄바꿈하기 가장 나쁜 경우
+    await mockApi(page, { recommend: recommendOk({ audience_notes: long }) });
+    await goToResult(page);
+
+    await expect(box(page).getByRole("listitem")).toHaveCount(3);
+    expect(await overflowsSideways(page)).toBe(false);
+    // 점은 글의 왼쪽에 따로 있고, 점은 첫 줄 높이 안에 있다
+    for (const item of await box(page).getByRole("listitem").all()) {
+      const dot = (await item.locator("span").first().boundingBox())!;
+      const text = (await item.locator("span").last().boundingBox())!;
+      expect(dot.x + dot.width).toBeLessThanOrEqual(text.x);
+      expect(dot.y).toBeGreaterThanOrEqual(text.y);
+      expect(dot.y + dot.height).toBeLessThan(text.y + 24);
+    }
+  });
+
+  test('칸이 생겨도 "볼 수 있는 곳"의 자리는 그대로다', async ({ page }) => {
+    const top = async (movie: Parameters<typeof recommendOk>[0]) => {
+      await mockApi(page, { recommend: recommendOk(movie) });
+      await goToResult(page);
+      await page.evaluate(() => document.fonts.ready);
+      return (await page.getByText(copy.result.watch.label).boundingBox())!.y;
+    };
+    const without = await top({});
+    const withNotes = await top({ audience_notes: ["가".repeat(40), "나".repeat(40), "다".repeat(40)] });
+
+    expect(withNotes).toBe(without);
+  });
+});
+
 test.describe("다른 후보도 고민했어요", () => {
   const box = (page: import("@playwright/test").Page) => page.getByRole("button", { name: copy.result.considered });
 
