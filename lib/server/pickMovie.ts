@@ -4,7 +4,7 @@ import { ALWAYS_AVOID, DARK_THEMES, careFor, touchesAny } from "./care";
 import { AiError, BudgetError, chatJson } from "./openai";
 import { rejectReason } from "./rejectReason";
 import { detailUrls, findMovie, movieInfo, type MovieInfo } from "./tmdb";
-import { pickOne } from "./variety";
+import { pickOne, uniqueById } from "./variety";
 
 // 추천 (임시 로직: 설계 문서 "추천 흐름" 2~4번).
 // 순서: 피할 소재 계산 → AI가 후보 8편(getCandidates) → TMDB로 실제 영화 확인 → 거르기 → 1편.
@@ -16,6 +16,7 @@ const RETRY_MIN_LEFT_MS = 7000; // 남은 시간이 이보다 적으면 AI를 �
 const DETAIL_RESERVE_MS = 1500; // 후보 확인을 이만큼 일찍 끊어, 고른 영화의 상세 주소(위키데이터)를 조회할 시간을 남긴다
 const CANDIDATES = 8;
 const REJECTS = 4; // 고르는 과정 연출에서 빠지는 후보 수 (화면 Picking의 자리 4칸)
+// 결과 화면 "고민했던 후보"도 이 값(같은 후보)을 그대로 쓴다. 늘려도 화면은 4편까지만, 줄이면 연출·결과 칸이 같이 준다(민주 요청 3)
 // 후보 8편과 이유를 쓰는 데 추론까지 하면 6초를 넘었다(11/26 실측: low로 2회 모두 시간 초과). 그래서 추론을 최소로.
 const CANDIDATE_EFFORT = process.env.OPENAI_CANDIDATE_EFFORT ?? "none";
 
@@ -49,7 +50,8 @@ function systemPrompt(avoidThemes: string[]) {
 후보는 정확히 ${CANDIDATES}편, 어울리는 순서대로. 서로 비슷한 영화만 몰리지 않게 한다.
 누구나 아는 대표작만 고르지 말고, 덜 알려졌지만 지금 기분에 잘 맞는 영화도 섞는다.
 ${avoidThemes.length ? `다음 소재가 중심인 영화는 고르지 않는다: ${avoidThemes.join(", ")}\n` : ""}각 후보: title(한국어 제목), original_title(원제, 원어 그대로), year(개봉 연도 숫자),
-pick_reason(이 영화를 추천하는 이유, 사용자 기분 기준 한 문장), skip_reason(이번엔 고르지 않을 때 이유, 한 문장).
+pick_reason(이 영화를 추천하는 이유, 사용자 기분 기준 한 문장),
+skip_reason(이번엔 고르지 않을 때 이유. 해요체 한 문장, 40자 이내, 영화 제목은 넣지 않는다. 화면에 "〈제목〉 이유"로 붙어 보인다).
 message: 사용자에게 건네는 말 한두 문장. 해요체. 영화 제목은 넣지 않는다.
 형식: {"message": "...", "candidates": [{"title": "", "original_title": "", "year": 2019, "pick_reason": "", "skip_reason": ""}]}`;
 }
@@ -135,28 +137,31 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
       ),
     )
   ).filter((x): x is Checked => x !== null);
+  // 제목이 달라도 같은 TMDB 영화면 하나만 남긴다(연출·고민했던 후보에 같은 영화가 겹치지 않게)
+  const unique = uniqueById(checked, (m) => m.info.id);
   if (Date.now() > deadline) return { ok: false, error: "timeout" };
 
   // "상관없어요"(빈 배열)면 OTT로 거르지 않는다. 내 OTT에 없으면 국내 OTT 어디든 있는 영화로 넓힌다(조건 풀기 2단계).
   const mine = (m: Checked) => req.my_ott.length === 0 || m.info.providers.some((p) => req.my_ott.includes(p.id));
   // AI 1등을 그대로 쓰지 않고 위쪽 몇 편 중 무작위로 고른다(같은 영화만 나오는 문제, variety.ts)
   const onAnyOtt = (m: Checked) => m.info.providers.length > 0;
-  const chosen = pickOne(checked, (m) => onAnyOtt(m) && mine(m), onAnyOtt);
+  const chosen = pickOne(unique, (m) => onAnyOtt(m) && mine(m), onAnyOtt);
   if (!chosen) return { ok: false, error: "no_provider" };
 
   const { keywords, ...movie } = chosen.info; // keywords는 거르기에만 쓰고 응답에는 넣지 않는다
   void keywords;
   // 연출용 "빠지는 후보": TMDB 확인을 통과한 나머지 후보를 AI 순위대로. 뺀 이유는 AI가 쓴 skip_reason,
-  // 단 고른 OTT에 없어서 빠진 후보는 그 이유로 바꾼다(rejectReason).
+  // 단 고른 OTT에 없어서 빠진 후보는 그 이유로 바꾼다. 추천작도 고른 OTT에 없으면(넓힌 경우) 바꾸지 않는다(rejectReason).
   // 확인된 영화만 쓰므로 포스터가 항상 있다. 모자라면 있는 만큼만(0편이면 화면이 연출을 건너뜀).
-  const rejects: Reject[] = checked
+  const chosenOnMyOtt = mine(chosen);
+  const rejects: Reject[] = unique
     .filter((m) => m !== chosen)
     .slice(0, REJECTS)
     .map((m) => ({
       id: m.info.id,
       title: m.info.title,
       poster_path: m.info.poster_path,
-      reason: rejectReason(m.c.skip_reason, m.info.providers, req.my_ott),
+      reason: rejectReason(m.c.skip_reason, m.info.providers, req.my_ott, chosenOnMyOtt),
     }));
 
   // 위키데이터에 작품 ID가 있는 OTT는 앱 상세 화면 주소로 바꾼다. 없으면 검색·TMDB 링크 그대로.
