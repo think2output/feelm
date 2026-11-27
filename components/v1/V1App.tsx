@@ -89,6 +89,33 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
   // 내 OTT: 비어 있으면 "상관없어요". 고른 곳은 결과의 보러 가기에서 맨 앞에 오고 "내 OTT"로 읽힌다
   const [myOtts, setMyOtts] = useState<OttId[]>([]);
   const [ottOpen, setOttOpen] = useState(false);
+  // 닫힐 때 움직임(11/28 태오): 칩 줄이 살짝 올라가며 사라지고(0.165초, 나갈 때 곡선 ease-exit), 그사이 자리가 천천히 출발해 속도를 냈다가 부드럽게 멈추며 한 줄 높이로 줄어든다(0.33초).
+  // 접힌 줄은 튀지 않고 조용히 떠오른다(0.22초, globals.css의 settle). 처음 값보다 10% 느리게 했다
+  const [ottClosing, setOttClosing] = useState(false);
+  const [ottSettle, setOttSettle] = useState(false); // 방금 닫혔을 때만 접힌 줄이 떠오른다. 처음부터 접혀 있으면 가만히 있는다
+  const ottBox = useRef<HTMLDivElement>(null);
+  const ottGroup = useRef<HTMLDivElement>(null);
+  const ottTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(ottTimer.current), []);
+  const closeOtt = () => {
+    if (ottClosing) return;
+    const box = ottBox.current;
+    // 움직임 줄이기 설정이면 움직임 없이 바로 바꾼다
+    if (!box || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setOttOpen(false);
+      return;
+    }
+    // 폰에서는 칩이 두세 줄이라 닫히면 높이가 확 준다. 아래 입력창이 툭 올라오지 않게 자리를 부드럽게 줄인다
+    box.animate([{ height: `${box.offsetHeight}px` }, { height: "44px" }], { duration: 330, easing: "cubic-bezier(0.65, 0, 0.35, 1)" });
+    // 칩 줄은 떠오름(rise) 애니메이션이 걸려 있어서 CSS transition으로는 투명도가 서서히 바뀌지 않는다. 그래서 여기서 직접 움직인다
+    ottGroup.current?.animate([{ opacity: 1, transform: "translateY(0)" }, { opacity: 0, transform: "translateY(-4px)" }], { duration: 165, easing: "cubic-bezier(0.8, 0, 0.8, 0)", fill: "forwards" });
+    setOttClosing(true);
+    ottTimer.current = window.setTimeout(() => {
+      setOttClosing(false);
+      setOttSettle(true);
+      setOttOpen(false);
+    }, 165);
+  };
   useEffect(() => {
     try {
       const v = JSON.parse(window.localStorage.getItem(MY_OTT_KEY) ?? "[]");
@@ -353,9 +380,9 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
                 <div className={`mt-auto flex flex-col gap-2 px-4 pb-5 pt-6 ${w("lg:mt-9 lg:pt-0")}`}>
                   {/* 내 OTT(배포 사이트와 같은 자리·문구). 접혀 있을 때는 "내 OTT: 넷플릭스 ✎" 한 줄이고, 누르면 그 자리에서 고르는 칩 줄로 바뀐다.
                       여러 곳을 고를 수 있고, 하나도 안 고르면 "상관없어요"다 */}
-                  <div className={`flex min-h-11 items-center justify-center ${w("lg:mb-5")}`}>
+                  <div ref={ottBox} className={`flex min-h-11 items-center justify-center ${w("lg:mb-5")}`}>
                     {ottOpen ? (
-                      <div role="group" aria-label="어디서 보세요?" className="rise flex flex-wrap items-center justify-center gap-1.5">
+                      <div role="group" aria-label="어디서 보세요?" ref={ottGroup} className={`rise flex flex-wrap items-center justify-center gap-1.5 ${ottClosing ? "pointer-events-none" : ""}`}>
                         <span className="mr-1 text-sm text-ink">어디서 보세요?</span>
                         {MY_OTT_CHOICES.map((id) => {
                           const on = myOtts.includes(id);
@@ -402,7 +429,7 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
                         })}
                         <button
                           type="button"
-                          onClick={() => setOttOpen(false)}
+                          onClick={closeOtt}
                           className="press inline-flex min-h-11 cursor-pointer items-center rounded-full px-3 text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
                         >
                           {myOtts.length ? "다 골랐어요" : "상관없어요"}
@@ -411,9 +438,9 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
                     ) : (
                       <button
                         type="button"
-                        onClick={() => setOttOpen(true)}
+                        onClick={() => { setOttSettle(false); setOttOpen(true); }}
                         aria-label={`내 OTT 바꾸기 (${myOtts.length ? myOtts.map((id) => OTTS[id].name).join(", ") : "상관없어요"})`}
-                        className="press inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs text-ink-muted hover:text-ink"
+                        className={`press inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs text-ink-muted hover:text-ink ${ottSettle ? "settle" : ""}`}
                       >
                         내 OTT: <span className="text-ink">{myOtts.length ? myOtts.map((id) => OTTS[id].name).join(", ") : "상관없어요"}</span>
                         <Pencil size={12} aria-hidden />

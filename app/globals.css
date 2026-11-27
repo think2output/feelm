@@ -219,6 +219,22 @@
   animation: rise 0.7s var(--ease-linger) var(--rise-delay, 0s) both;
 }
 
+/* 내 OTT 줄이 접힌 직후: 튀지 않고 조용히 제자리에 놓인다 (11/28) */
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.settle {
+  animation: settle 0.22s var(--ease-linger) both;
+}
+
 .no-scrollbar {
   scrollbar-width: none;
 }
@@ -242,7 +258,8 @@
   }
   .bob,
   .drift,
-  .rise {
+  .rise,
+  .settle {
     animation: none;
   }
   * {
