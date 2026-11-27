@@ -123,6 +123,9 @@ test.describe("반응 카드", () => {
   });
 });
 
+// 폰·좁은 화면에서는 아래에서 올라오는 시트(dialog), 넓은 화면(1024px~)에서는 버튼 자리에서 펼쳐지는 칸(region)이다. 내용은 같다
+const opinionBox = (page: import("@playwright/test").Page) => page.getByRole("dialog").or(page.getByRole("region", { name: copy.result.opinion }));
+
 test.describe("서비스 의견 남기기", () => {
   test("만족도를 골라야 보낼 수 있고, 보내면 구글폼으로 전송된 뒤 감사 문구가 나온다", async ({ page }) => {
     await mockApi(page);
@@ -134,7 +137,7 @@ test.describe("서비스 의견 남기기", () => {
     await goToResult(page);
 
     await page.getByRole("button", { name: copy.result.opinion }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = opinionBox(page);
     await expect(dialog.getByRole("heading", { name: copy.opinion.title })).toBeVisible();
     await expect(dialog.getByText(copy.opinion.privacy)).toBeVisible(); // 개인정보를 적지 말라는 안내
 
@@ -154,7 +157,7 @@ test.describe("서비스 의견 남기기", () => {
     await page.route(/docs\.google\.com/, (route) => route.abort());
     await goToResult(page);
     await page.getByRole("button", { name: copy.result.opinion }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = opinionBox(page);
     await dialog.getByRole("radio", { name: copy.opinion.scale[0], exact: true }).click();
     await dialog.getByRole("button", { name: copy.opinion.submit }).click();
 
@@ -167,7 +170,7 @@ test.describe("서비스 의견 남기기", () => {
     await goToResult(page);
     const open = page.getByRole("button", { name: copy.result.opinion });
     await open.click();
-    const dialog = page.getByRole("dialog");
+    const dialog = opinionBox(page);
     await dialog.getByRole("textbox").fill("닫으면 지워져야 하는 글");
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();

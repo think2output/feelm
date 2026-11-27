@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, type CSSProperties } from "react";
 
-// idle 대기 · thinking 이야기를 읽고 영화를 고르는 중 · speaking 답하는 중
-export type OrbState = "idle" | "thinking" | "speaking";
+// idle 대기 · thinking 이야기를 읽고 영화를 고르는 중 · speaking 답하는 중 · still 지난 답변 옆(정지)
+export type OrbState = "idle" | "thinking" | "speaking" | "still";
 
 // 상태마다 도는 속도만 바꾼다. 재생 속도를 바꾸는 방식이라 상태가 바뀌어도 색 덩어리가 튀지 않고 이어진다.
-const RATE: Record<OrbState, number> = { idle: 1, thinking: 5, speaking: 2.6 };
+const RATE: Record<OrbState, number> = { idle: 1, thinking: 5, speaking: 2.6, still: 0 };
 
 // AI의 상태를 보여 주는 빛 덩어리. 장식이라 스크린리더에는 숨기고, 상태는 화면의 글로 따로 알린다.
 // 모양과 움직임은 app/globals.css의 .orb 참고.
