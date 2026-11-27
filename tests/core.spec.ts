@@ -117,7 +117,7 @@ test.describe("고르는 과정 연출", () => {
     await skipButton(page).click();
 
     await expect(page.getByRole("status").filter({ hasText: copy.picking.comparing(5) })).toBeVisible();
-    await expect(page.getByRole("status").filter({ hasText: copy.picking.chosen })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("status").filter({ hasText: copy.picking.chosen })).toBeVisible({ timeout: 30_000 });
     await expect(retryCard(page)).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole("heading", { name: "기생충" })).toBeVisible();
   });
@@ -131,7 +131,7 @@ test.describe("고르는 과정 연출", () => {
     await expect(page.getByRole("status").filter({ hasText: copy.picking.comparing(3) })).toBeVisible();
     // 들여다보는 후보의 제목과 서버가 준 뺀 이유가 떠오른다
     await expect(page.getByText("오늘 기분과는 조금 달라서 뺐어요 1")).toBeVisible({ timeout: 10_000 });
-    await expect(retryCard(page)).toBeVisible({ timeout: 20_000 });
+    await expect(retryCard(page)).toBeVisible({ timeout: 30_000 });
   });
 
   test("서버가 준 후보가 없으면 연출을 건너뛰고 바로 결과로 넘어간다", async ({ page }) => {
@@ -142,5 +142,36 @@ test.describe("고르는 과정 연출", () => {
 
     await expect(retryCard(page)).toBeVisible({ timeout: 5_000 });
     await expect(page.getByRole("heading", { name: "기생충" })).toBeVisible();
+  });
+
+  // 중-7: 뺀 이유를 읽을 시간을 주면서 연출이 길어져서, 기다리기 싫으면 바로 결과로 갈 수 있어야 한다
+  test("연출 도중에 '결과 바로 볼게요'를 누르면 바로 결과로 넘어간다", async ({ page }) => {
+    await mockApi(page);
+    await page.goto("/");
+    await send(page);
+    await skipButton(page).click();
+
+    await page.getByRole("button", { name: copy.picking.skip }).click();
+    await expect(retryCard(page)).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByRole("heading", { name: "기생충" })).toBeVisible();
+  });
+
+  // 카드를 키운 뒤에도 작은 폰에서 카드 묶음이 화면 밖으로 나가지 않는다 (무대를 통째로 줄인다)
+  test("작은 화면에서도 후보 카드가 화면 밖으로 나가지 않는다", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await mockApi(page);
+    await page.goto("/");
+    await send(page);
+    await skipButton(page).click();
+
+    await expect(page.getByRole("status").filter({ hasText: copy.picking.comparing(5) })).toBeVisible();
+    await page.waitForTimeout(3_500); // 다섯 장이 다 떠오르고 첫 장을 들여다볼 때까지
+    const boxes = await page.locator("article").evaluateAll((cards) => cards.map((c) => c.getBoundingClientRect()).map((r) => ({ left: r.left, right: r.right })));
+    expect(boxes.length).toBe(5);
+    for (const box of boxes) {
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(320);
+    }
+    expect(await overflowsSideways(page)).toBe(false);
   });
 });
