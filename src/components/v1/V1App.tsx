@@ -315,7 +315,11 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
                                   alt=""
                                   draggable={false}
                                   style={{ "--logo-m": `${Math.round(ott.logoW * 0.72)}px`, "--logo-l": `${Math.round(ott.logoW * 0.8)}px` } as React.CSSProperties}
-                                  className={`h-auto w-[var(--logo-m)] max-w-none shrink-0 ${w("lg:w-[var(--logo-l)]")}`}
+                                  // 디즈니+만 위쪽 아치 때문에 가운데에 두면 아래로 처져 보여서 살짝 올린다(Figma Chip/OTT logo, 11/27 태오 조정):
+                                  // 폰 위로 1.5px · 웹 위로 1.7px, 오른쪽 0.5px
+                                  className={`h-auto w-[var(--logo-m)] max-w-none shrink-0 ${w("lg:w-[var(--logo-l)]")} ${
+                                    id === "disney" ? `-translate-y-[1.5px] ${w("lg:translate-x-[0.5px] lg:-translate-y-[1.7px]")}` : ""
+                                  }`}
                                 />
                               </span>
                               {on && (
