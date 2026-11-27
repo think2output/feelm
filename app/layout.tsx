@@ -5,19 +5,22 @@ import "@fontsource/noto-serif-kr/400.css"; // 인사말, 영화 제목
 import "@fontsource/noto-serif-kr/600.css";
 import "./globals.css";
 import { share } from "@/content/copy";
+import { siteUrl } from "@/lib/client/site";
 import GoogleAnalytics from "./components/GoogleAnalytics";
-
-// 실제 서비스 주소. 공유 카드의 주소·이미지는 https://로 시작하는 전체 주소여야 해서 필요하다.
-// Vercel이 빌드할 때 넣어 주는 값(대표 도메인, https:// 없이 들어온다)을 쓰고, 내 컴퓨터에서는 localhost로 둔다
-const siteUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL
-  ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-  : "http://localhost:3000";
 
 // 모든 화면이 공통으로 쓰는 틀.
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: "feelm",
   description: "한 줄 쓰면 내 OTT에 있는 영화 딱 1편을 추천해 주는 감정 큐레이션",
+  // 검색엔진에 이 페이지의 대표 주소를 알려 준다 (주소 뒤에 ?team=1 같은 값이 붙어도 같은 페이지로 본다)
+  alternates: { canonical: "/" },
+  // 검색엔진 사이트 소유 확인 (서영님 계정, 2026-11-27). 비밀 값이 아니다(누구나 페이지 소스에서 볼 수 있다).
+  // 지우면 소유 확인이 풀리므로 등록 뒤에도 그대로 둔다
+  verification: {
+    google: "dZpx8TsZvRTza4lNO814B_PUFvtdcKiI-S6eLdwTX3s", // 구글 서치 콘솔
+    other: { "naver-site-verification": "dcae53e54f0cd0159a224bc2625cdad15b43cd3b" }, // 네이버 서치어드바이저
+  },
   // 카카오톡·슬랙 등에 링크를 붙였을 때 보이는 카드. 문구는 content/copy.ts(서영님 구역)에서 가져온다.
   // 이미지는 app/opengraph-image.png(1200×630)를 Next.js가 알아서 카드 이미지로 붙인다 (탭 아이콘 app/icon.svg와 같은 방식)
   openGraph: {
