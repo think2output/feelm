@@ -286,6 +286,65 @@
   }
 }
 
+/* 중-8 찾는 중(방향을 고른 뒤 AI를 기다리는 동안): 고른 칩이 숨 쉬듯 천천히 빛나고, 칩 오른쪽 점 세 개가 차례로 뛴다.
+   "눌렸고, 지금 일하는 중"을 글자를 읽지 않아도 알 수 있게 한다. 반복 움직임이라 잔향 곡선 대신 부드러운 ease-in-out을 쓴다 */
+@keyframes v1-wait-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-amber) 0%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 22px 2px color-mix(in srgb, var(--color-amber) 35%, transparent);
+  }
+}
+.v1-wait-glow {
+  animation: v1-wait-glow 1.8s ease-in-out infinite;
+}
+@keyframes v1-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+.v1-dots > span {
+  animation: v1-dot 1.2s ease-in-out infinite;
+}
+.v1-dots > span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.v1-dots > span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+/* 중-7 탈락 이유를 읽는 시간: 이유 아래 얇은 막대가 다음 카드로 넘어갈 때까지 줄어든다.
+   언제 넘어가는지 미리 보여서, 다 읽기 전에 사라졌다는 느낌을 줄인다. 길이는 Picking이 --read-ms로 준다 */
+@keyframes v1-read {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+.v1-read {
+  transform-origin: left;
+  animation: v1-read var(--read-ms, 2400ms) linear both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v1-wait-glow,
+  .v1-dots > span,
+  .v1-read {
+    animation: none;
+  }
+}
+
 /* 볼 수 있는 곳: 결과가 뜬 뒤 버튼 줄이 한 번 왼쪽으로 밀렸다 돌아와, 옆으로 밀 수 있다는 걸 알린다.
    스크롤 위치를 건드리면 스냅이 되돌려 버려서, 버튼 자체를 transform으로 움직인다 */
 @keyframes v1-nudge {

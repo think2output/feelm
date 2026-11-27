@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { ArrowRight, CircleAlert, Phone, RotateCw } from "lucide-react";
+import { ArrowRight, Check, CircleAlert, Pencil, Phone, RotateCw } from "lucide-react";
 import Orb, { type OrbState } from "@/components/Orb";
 import BottomNav, { SideNav, type Tab } from "@/components/v1/BottomNav";
 import Picking from "@/components/v1/Picking";
@@ -14,16 +14,23 @@ import SavedView from "@/components/theme/SavedView";
 import ThemeView from "@/components/theme/ThemeView";
 import FaceIcon from "@/components/v1/FaceIcon";
 import FeedbackForm from "@/components/v1/FeedbackForm";
+import { SafariBar, StatusBar } from "@/components/v1/DeviceChrome";
 import { useSaved } from "@/lib/useSaved";
-import { CANDIDATES, CRISIS, DIRECTION_KIND, ERRORS, EXAMPLE_CHIPS, INPUT_MAX, isCrisis, readEmotion, type ErrorKind, type FailKind, type InputErrorKind } from "@/data/v1";
+import { CANDIDATES, CRISIS, DIRECTION_KIND, ERRORS, EXAMPLE_CHIPS, INPUT_MAX, isCrisis, MY_OTT_CHOICES, OTTS, readEmotion, type ErrorKind, type FailKind, type InputErrorKind, type OttId } from "@/data/v1";
 
 // crisis: 힘든 마음이 느껴지는 글이면 읽는 중으로 가기 전에 상담 안내가 먼저 나온다
-// input 입력 → reading 읽는 중 → direction 방향 한 번 묻기 → picking 고르는 과정 → result 결과(1편)
+// input 입력 → reading 읽는 중 → direction 방향 한 번 묻기 → finding 영화 찾는 중 → picking 고르는 과정 → result 결과(1편)
+// finding: 배포 사이트에서 방향을 고른 뒤 AI가 답할 때까지 방향 화면에 "어울리는 영화를 찾고 있어요…"가 뜨는 단계(2026-11-27 맞춤)
 // "보고 나니 어때요?" 후기 화면은 팀과 다시 정하기로 해서 뺐다(2026-11-25)
-// error: 고르는 과정에서 실패했을 때(느림 · 추천 못 만듦)
-type Phase = "input" | "crisis" | "error" | "reading" | "direction" | "picking" | "result";
+// error: 고르는 과정에서 실패했을 때(느림 · AI가 길을 잃음 · 연결 끊김)
+type Phase = "input" | "crisis" | "error" | "reading" | "direction" | "finding" | "picking" | "result";
 
 const READING_MS = 1500;
+// 시안에서 AI를 기다리는 척하는 시간. 배포 사이트의 실제 대기(보내고 결과까지 10초 안팎, QA 중-3)에 가깝게 6초로 둔다
+const FINDING_MS = 6000;
+// 중-8: 이만큼 지나도 답이 없으면 문구를 "조금만 더 고민할게요"로 바꿔, 멈춘 게 아니라 아직 일하는 중임을 다시 알린다(배포 사이트에 있는 문구)
+const FINDING_SLOW_MS = 3500;
+const MY_OTT_KEY = "feelm:v1:my-otts"; // 내 OTT는 이 브라우저에만 기억한다(배포 사이트처럼 다음에 와도 남는다)
 const LEAVE_MS = 150; // 화면이 바뀔 때 나가는 내용이 흐려지는 시간
 const LINEUP = 5; // 과정 연출에서 지나가는 카드 수(마지막 1장이 추천)
 
@@ -37,26 +44,45 @@ const chip = (on: boolean) =>
 // PRD v1 흐름 시안. 시안 A(가운데 오브)에서 출발했고, 추천은 딱 1편이다.
 // 예시 데이터로 화면 흐름만 보여 준다: 무엇을 입력해도 같은 후보에서 고르고, 서버·AI·GA와 연결하지 않았다.
 const SAMPLE_SAID = "오늘 회사에서 혼나서 너무 지쳤어요";
-const INPUT_ERRORS: ErrorKind[] = ["empty_input", "too_long", "rate_limited", "daily_cap"];
+const INPUT_ERRORS: ErrorKind[] = ["invalid_input", "too_long", "rate_limited", "daily_cap"];
 
 // demo: 상태 화면 모음(/states)에서 오류 상태 하나를 처음부터 띄울 때 쓴다. 평소 화면에서는 넘기지 않는다
 export default function V1App({ web = false, demo }: { web?: boolean; demo?: ErrorKind }) {
   const demoInput = demo && INPUT_ERRORS.includes(demo) ? (demo as InputErrorKind) : null;
-  const demoFail = demo === "timeout" || demo === "failed" ? demo : null;
+  const demoFail = demo === "timeout" || demo === "ai_invalid" || demo === "network" ? demo : null;
   // 웹 배치에서만 붙는 클래스. 모두 lg: 로 시작해서 좁은 화면에서는 폰 배치가 그대로 남는다
   const w = (classes: string) => (web ? classes : "");
   const [tab, setTab] = useState<Tab>("home");
   const { saved, hydrated, isSaved, toggleSave } = useSaved();
-  const [phase, setPhase] = useState<Phase>(demoFail ? "error" : demo === "no_ott" ? "result" : "input");
+  const [phase, setPhase] = useState<Phase>(demoFail ? "error" : demo === "no_provider" ? "result" : "input");
   const [inputError, setInputError] = useState<InputErrorKind | null>(demoInput); // 입력창 아래에 뜨는 안내
   const [failKind, setFailKind] = useState<FailKind>(demoFail ?? "timeout");
-  const [noOtt, setNoOtt] = useState(demo === "no_ott");
+  const [noOtt, setNoOtt] = useState(demo === "no_provider");
+  // 내 OTT: 비어 있으면 "상관없어요". 고른 곳은 결과의 보러 가기에서 맨 앞에 오고 "내 OTT"로 읽힌다
+  const [myOtts, setMyOtts] = useState<OttId[]>([]);
+  const [ottOpen, setOttOpen] = useState(false);
+  useEffect(() => {
+    try {
+      const v = JSON.parse(window.localStorage.getItem(MY_OTT_KEY) ?? "[]");
+      if (Array.isArray(v)) setMyOtts(v.filter((id): id is OttId => (MY_OTT_CHOICES as readonly string[]).includes(id)));
+    } catch {}
+  }, []);
+  const toggleOtt = (id: OttId) =>
+    setMyOtts((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      try {
+        window.localStorage.setItem(MY_OTT_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
   const [draft, setDraft] = useState(demo === "too_long" ? "오늘 하루가 너무 길었어요. ".repeat(40).slice(0, INPUT_MAX) : "");
   const [said, setSaid] = useState(demo && !demoInput ? SAMPLE_SAID : "");
-  const [direction, setDirection] = useState(demo === "no_ott" ? "아무 생각 없이 쉬고 싶어요" : "");
+  const [direction, setDirection] = useState(demo === "no_provider" ? "아무 생각 없이 쉬고 싶어요" : "");
   const [shown, setShown] = useState<string[]>([]); // 이번 방문에서 이미 추천한 영화
   const [pickId, setPickId] = useState(CANDIDATES[0].id);
   const timer = useRef<number | undefined>(undefined);
+  const slowTimer = useRef<number | undefined>(undefined);
+  const [slow, setSlow] = useState(false); // 찾는 중이 길어졌는지
   const [called, setCalled] = useState(false); // 시안에서 전화 버튼을 눌렀는지 (실제로 걸지는 않는다)
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const feedbackOpener = useRef<HTMLElement | null>(null); // 폼을 닫으면 포커스를 돌려줄 버튼
@@ -66,6 +92,7 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
   useEffect(
     () => () => {
       window.clearTimeout(timer.current);
+      window.clearTimeout(slowTimer.current);
       window.clearTimeout(leaveTimer.current);
     },
     [],
@@ -96,8 +123,8 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
 
   const send = (text: string) => {
     const value = text.trim().slice(0, INPUT_MAX);
-    // 아무것도 안 쓰고 보내면 조용히 무시하지 않고 무엇을 하면 되는지 알려 준다
-    if (!value) return setInputError("empty_input");
+    // 빈 입력은 보내기 버튼이 잠겨 있어서 여기까지 오지 않는다(엔터만 눌렀을 때도 그냥 둔다)
+    if (!value) return;
     if (inputError === "rate_limited" || inputError === "daily_cap") return;
     setInputError(null);
     swap(() => {
@@ -112,11 +139,17 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
     });
   };
 
+  // 방향을 고르면 화면은 그대로 두고 고른 칩만 켠 채 "어울리는 영화를 찾고 있어요…"를 띄운다. AI가 답하면 고르는 과정으로 간다
+  // 중-8(QA 11/27, 우현 #2 "방향 칩을 누른 뒤 작동 중인지 모르겠어요"): 누른 칩이 숨 쉬듯 빛나고 칩 안에서 점 세 개가 뛴다.
+  // 나머지 칩은 흐려지고, 오브는 생각하는 모습이 되고, 아래 문구는 시간이 지나면 바뀐다
   const choose = (dir: string) => {
-    swap(() => {
-      setDirection(dir);
-      setPhase("picking");
-    });
+    setDirection(dir);
+    setSlow(false);
+    setPhase("finding");
+    window.clearTimeout(timer.current);
+    window.clearTimeout(slowTimer.current);
+    slowTimer.current = window.setTimeout(() => setSlow(true), FINDING_SLOW_MS);
+    timer.current = window.setTimeout(() => swap(() => setPhase("picking")), FINDING_MS);
   };
 
   // 고르는 과정 → 결과: 확정된 카드가 결과 화면의 카드 자리로 옮겨 간다(View Transitions).
@@ -131,7 +164,7 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
     doc.startViewTransition(() => flushSync(show));
   }, [pickId]);
 
-  // 다시 추천받기: 같은 감정·같은 방향으로, 이미 보여 준 영화는 빼고 다시 고른다 (방향은 다시 묻지 않는다)
+  // 다른 영화 추천: 같은 감정·같은 방향으로, 이미 보여 준 영화는 빼고 다시 고른다 (방향은 다시 묻지 않는다)
   const retry = () => {
     const next = CANDIDATES.find((c) => !shown.includes(c.id) && c.id !== pickId) ?? CANDIDATES[0];
     swap(() => {
@@ -144,6 +177,7 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
   const reset = () => {
     const clear = () => {
       window.clearTimeout(timer.current);
+      window.clearTimeout(slowTimer.current);
       setPhase("input");
       setInputError(null);
       setNoOtt(false);
@@ -157,13 +191,16 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
     } else swap(clear);
   };
 
-  const big = phase === "input" || phase === "crisis" || phase === "error" || phase === "reading" || phase === "direction";
-  const orbState: OrbState = phase === "reading" || phase === "picking" ? "thinking" : phase === "direction" ? "speaking" : "idle";
+  const big = phase === "input" || phase === "crisis" || phase === "error" || phase === "reading" || phase === "direction" || phase === "finding";
+  const orbState: OrbState = phase === "reading" || phase === "finding" || phase === "picking" ? "thinking" : phase === "direction" ? "speaking" : "idle";
 
   return (
     <div className={`grid min-h-dvh grid-cols-[minmax(0,1fr)] place-items-center bg-surface sm:py-6 ${w("lg:py-0")}`}>
       <div className={`relative flex h-dvh w-full min-w-0 flex-col overflow-clip bg-bg sm:h-[844px] sm:max-h-[calc(100dvh-48px)] sm:w-[390px] sm:rounded-3xl sm:ring-1 sm:ring-line ${w("lg:h-dvh lg:max-h-none lg:w-full lg:flex-row lg:rounded-none lg:ring-0")}`}>
         {web && <SideNav tab={tab} onTab={setTab} savedDot={saved.length > 0} onLogo={reset} />}
+
+        {/* 폰 틀로 볼 때만(640px 이상, 웹 배치 전까지) 위에 iPhone 상태 바를 둔다. 실제 폰에서는 기기가 그리므로 숨긴다 */}
+        <StatusBar className={`hidden sm:flex ${w("lg:hidden")}`} />
 
         {/* 화면 본문 칸. 폰에서는 틀 전체이고, 웹에서는 왼쪽 메뉴의 오른쪽이다. 빛 번짐과 헤더는 이 칸을 기준으로 놓인다 */}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-clip">
@@ -244,7 +281,50 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
                   ))}
                 </ul>
 
-                <div className={`mt-auto flex flex-col gap-3 px-4 pb-5 pt-6 ${w("lg:mt-4")}`}>
+                <div className={`mt-auto flex flex-col gap-2 px-4 pb-5 pt-6 ${w("lg:mt-4")}`}>
+                  {/* 내 OTT(배포 사이트와 같은 자리·문구). 접혀 있을 때는 "내 OTT: 넷플릭스 ✎" 한 줄이고, 누르면 그 자리에서 고르는 칩 줄로 바뀐다.
+                      여러 곳을 고를 수 있고, 하나도 안 고르면 "상관없어요"다 */}
+                  <div className="flex min-h-11 items-center justify-center">
+                    {ottOpen ? (
+                      <div role="group" aria-label="어디서 보세요?" className="rise flex flex-wrap items-center justify-center gap-1.5">
+                        <span className="mr-1 text-sm text-ink">어디서 보세요?</span>
+                        {MY_OTT_CHOICES.map((id) => {
+                          const on = myOtts.includes(id);
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              aria-pressed={on}
+                              onClick={() => toggleOtt(id)}
+                              className={`press inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-full border px-3 text-xs ${
+                                on ? "border-amber bg-amber/10 text-amber-soft" : "border-white/15 bg-surface/70 text-ink hover:border-amber/50 hover:text-amber-soft"
+                              }`}
+                            >
+                              {on && <Check size={14} aria-hidden />}
+                              {OTTS[id].name}
+                            </button>
+                          );
+                        })}
+                        <button
+                          type="button"
+                          onClick={() => setOttOpen(false)}
+                          className="press inline-flex min-h-11 cursor-pointer items-center rounded-full px-3 text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
+                        >
+                          {myOtts.length ? "다 골랐어요" : "상관없어요"}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setOttOpen(true)}
+                        aria-label={`내 OTT 바꾸기 (${myOtts.length ? myOtts.map((id) => OTTS[id].name).join(", ") : "상관없어요"})`}
+                        className="press inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs text-ink-muted hover:text-ink"
+                      >
+                        내 OTT: <span className="text-ink">{myOtts.length ? myOtts.map((id) => OTTS[id].name).join(", ") : "상관없어요"}</span>
+                        <Pencil size={12} aria-hidden />
+                      </button>
+                    )}
+                  </div>
                   <form
                     className="relative"
                     onSubmit={(e) => {
@@ -272,7 +352,8 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
                     <button
                       type="submit"
                       aria-label="보내기"
-                      className={`press absolute right-1.5 top-1/2 grid size-11 -translate-y-1/2 cursor-pointer place-items-center rounded-full bg-amber text-black transition-[background-color,opacity] duration-200 hover:bg-amber-soft ${draft.trim() && inputError !== "daily_cap" ? "" : "bg-transparent text-ink-muted hover:bg-transparent"}`}
+                      disabled={!draft.trim() || inputError === "daily_cap"}
+                      className="press absolute right-1.5 top-1/2 grid size-11 -translate-y-1/2 cursor-pointer place-items-center rounded-full bg-amber text-black transition-[background-color,opacity] duration-200 hover:bg-amber-soft disabled:cursor-default disabled:bg-transparent disabled:text-ink-muted disabled:hover:bg-transparent"
                     >
                       <ArrowRight size={18} aria-hidden />
                     </button>
@@ -295,16 +376,16 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
                       )}
                     </div>
                   )}
-                  <p className="text-center text-[11px] leading-relaxed text-ink-muted">입력한 문장은 추천을 위해 AI(OpenAI)로 보내지고, 우리 서버에는 저장하지 않아요.</p>
+                  <p className="mt-1 text-center text-[11px] leading-relaxed text-ink-muted">입력한 문장은 추천을 위해 AI(OpenAI)로 보내지고, 우리 서버에는 저장하지 않아요.</p>
                 </div>
               </>
             )}
 
-            {(phase === "reading" || phase === "direction") && (
+            {(phase === "reading" || phase === "direction" || phase === "finding") && (
               <div className="flex flex-1 flex-col px-4 pb-6">
                 {/* 사용자가 한 말. 읽은 감정 단어에는 밑줄을 긋는다 */}
                 <p className="mx-auto mt-4 max-w-[320px] text-center text-base leading-relaxed text-ink-muted">
-                  “<Underlined text={said} words={phase === "direction" ? read.keywords : []} />”
+                  “<Underlined text={said} words={phase === "reading" ? [] : read.keywords} />”
                 </p>
 
                 {phase === "reading" ? (
@@ -327,22 +408,47 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
                         <li key={dir} className="rise" style={{ "--rise-delay": `${0.08 + i * 0.06}s` } as React.CSSProperties}>
                           {/* AI가 문장에서 짐작한 방향은 미리 강조해 둔다. 맞아도 한 번은 묻는다 */}
                           {/* 왼쪽 표정은 방향의 종류를 한눈에 알려 준다. 종류가 정해지지 않은 문구는 표정 없이 글만 나온다 */}
-                          <button type="button" onClick={() => choose(dir)} className={`${chip(read.guess === dir)} relative w-full justify-center px-12`}>
+                          {/* 찾는 중(finding)에는 고른 칩만 켜 두고 모두 잠근다 */}
+                          <button
+                            type="button"
+                            disabled={phase === "finding"}
+                            onClick={() => choose(dir)}
+                            className={`${chip(phase === "finding" ? direction === dir : read.guess === dir)} relative w-full justify-center px-12 transition-[opacity,transform] duration-500 ease-linger disabled:cursor-default ${
+                              phase === "finding" ? (direction === dir ? "v1-wait-glow" : "scale-[0.98] opacity-40") : ""
+                            }`}
+                          >
+                            {/* 찾는 중: 고른 칩 오른쪽에서 점 세 개가 차례로 뛴다(표정 아이콘의 반대편) */}
+                            {phase === "finding" && direction === dir && (
+                              <span aria-hidden className="v1-dots absolute right-4 top-1/2 flex -translate-y-1/2 gap-1">
+                                <span className="size-1.5 rounded-full bg-amber-soft" />
+                                <span className="size-1.5 rounded-full bg-amber-soft" />
+                                <span className="size-1.5 rounded-full bg-amber-soft" />
+                              </span>
+                            )}
                             {DIRECTION_KIND[dir] && <FaceIcon kind={DIRECTION_KIND[dir]} className="absolute left-4 top-1/2 -translate-y-1/2" />}
                             {dir}
                           </button>
                         </li>
                       ))}
-                      <li className="rise" style={{ "--rise-delay": `${0.08 + read.emotion.directions.length * 0.06}s` } as React.CSSProperties}>
-                        <button type="button" onClick={() => choose(read.guess ?? read.emotion.fallback)} className="flex min-h-11 w-full cursor-pointer items-center justify-center rounded-full text-sm text-ink-muted transition-colors duration-200 hover:text-ink">
-                          그냥 골라 주세요
-                        </button>
-                      </li>
+                      {phase === "direction" && (
+                        <li className="rise" style={{ "--rise-delay": `${0.08 + read.emotion.directions.length * 0.06}s` } as React.CSSProperties}>
+                          <button type="button" onClick={() => choose(read.guess ?? read.emotion.fallback)} className="flex min-h-11 w-full cursor-pointer items-center justify-center rounded-full text-sm text-ink-muted transition-colors duration-200 hover:text-ink">
+                            그냥 골라 주세요
+                          </button>
+                        </li>
+                      )}
                     </ul>
 
-                    <button type="button" onClick={reset} className={`mx-auto mt-auto min-h-11 cursor-pointer px-3 text-xs text-ink-muted underline underline-offset-4 hover:text-ink ${w("lg:mt-6")}`}>
-                      이 감정이 아니에요
-                    </button>
+                    {phase === "finding" ? (
+                      // 문구가 바뀌면 다시 떠올라서, 바뀐 걸 눈치챌 수 있다
+                      <p key={slow ? "slow" : "find"} role="status" className="rise mt-6 text-center font-serif text-lg leading-7">
+                        {slow ? "조금만 더 고민할게요" : "어울리는 영화를 찾고 있어요…"}
+                      </p>
+                    ) : (
+                      <button type="button" onClick={reset} className={`mx-auto mt-auto min-h-11 cursor-pointer px-3 text-xs text-ink-muted underline underline-offset-4 hover:text-ink ${w("lg:mt-6")}`}>
+                        이 감정이 아니에요
+                      </button>
+                    )}
                   </>
                 )}
               </div>
@@ -418,7 +524,7 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
               <Result key={pickId} wide={web} noOtt={noOtt} onFeedback={(opener) => {
                   feedbackOpener.current = opener;
                   setFeedbackOpen(true);
-                }} movie={pick} considered={considered} direction={direction} seems={read.emotion.seems} onRetry={retry} />
+                }} movie={pick} considered={considered} direction={direction} myOtts={myOtts} onRetry={retry} />
             )}
             </div>
             </>
@@ -430,10 +536,13 @@ export default function V1App({ web = false, demo }: { web?: boolean; demo?: Err
             <BottomNav tab={tab} onTab={setTab} savedDot={saved.length > 0} />
           </div>
         )}
+
+        {/* 의견 시트: 화면 본문 칸을 덮는다(상태 바와 Safari 주소창 사이, 실제 폰에서 페이지가 쓰는 자리). 넓은 웹 화면에서는 뜨지 않고 결과 화면 안에서 폼이 펼쳐진다 */}
+        <FeedbackForm open={feedbackOpen} onClose={() => setFeedbackOpen(false)} movieTitle={pick.titleKo} returnFocus={feedbackOpener} />
         </div>
 
-        {/* 의견 보내기 시트: 폰 틀을 덮는다. 넓은 웹 화면에서는 뜨지 않고 결과 화면 안에서 폼이 펼쳐진다 */}
-        <FeedbackForm open={feedbackOpen} onClose={() => setFeedbackOpen(false)} movieTitle={pick.titleKo} returnFocus={feedbackOpener} />
+        {/* 폰 틀로 볼 때만 아래에 iOS Safari 주소 막대를 둔다. 하단 탭은 이 막대 위에 놓인다 */}
+        <SafariBar className={`hidden sm:flex ${w("lg:hidden")}`} />
 
         <Link href="/drafts" className="absolute left-1/2 top-1 z-20 -translate-x-1/2 rounded-full px-2 text-[11px] text-ink-muted/70 underline-offset-2 hover:text-ink hover:underline">
           시안 목록

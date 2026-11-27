@@ -121,33 +121,54 @@ export const EMOTIONS: Emotion[] = [
   },
 ];
 
-// 추천이 잘 안 됐을 때 보여 주는 안내 문장과 버튼 글자(2026-11-25, 민주·동훈에게 전달한 것과 같다).
-// 키 이름은 서버 오류 코드와 맞추기로 했다. rate_limited · daily_cap · timeout은 PRD의 이름이고, 나머지는 동훈 확인 전의 임시 이름이다.
+// 추천이 잘 안 됐을 때 보여 주는 안내 문장과 버튼 글자.
+// 2026-11-27: 배포 사이트(feelm-movie.vercel.app)의 서버 오류 코드와 문구에 맞췄다. 키 이름이 곧 서버 오류 코드다.
+//   (too_long만 서버 코드가 아니라 화면에서 300자를 다 채웠을 때 띄우는 안내다)
+//   빈 입력은 오류를 띄우지 않고 보내기 버튼을 잠가 둔다(배포 사이트와 같다).
 // 입력창 아래 안내는 글자만 빨간색(--color-danger #dc2626)으로 보여 준다. 입력창 테두리는 그대로 둔다.
-// 어디에 뜨는지: 입력창 아래(empty_input · too_long · rate_limited · daily_cap), 고르는 과정 자리(timeout · failed), 결과의 볼 수 있는 곳 자리(no_ott)
+// 어디에 뜨는지: 입력창 아래(invalid_input · too_long · rate_limited · daily_cap), 고르는 과정 자리(timeout · ai_invalid · network), 결과의 볼 수 있는 곳 자리(no_provider)
 export const ERRORS = {
-  empty_input: { message: "지금 마음을 한 줄만 적어 주세요.", button: null },
+  invalid_input: { message: "지금 마음을 한 줄로 다시 적어 주세요.", button: null },
   too_long: { message: "조금 길어요. 300자 안으로 줄여 주세요.", button: null },
   rate_limited: { message: "잠깐 쉬었다가 다시 해 주세요.", button: null },
-  daily_cap: { message: "오늘 추천은 여기까지예요. 내일 다시 만나요.", button: null },
+  daily_cap: { message: "오늘은 추천을 쉬어요.\n내일 다시 만나요.", button: null },
   timeout: { message: "지금 조금 느려요.\n다시 해 볼까요?", button: "다시 시도" },
-  failed: { message: "이번에는 영화를 고르지 못했어요.\n한 번만 더 해 볼까요?", button: "다시 시도" },
-  no_ott: { message: "이 영화는 지금 볼 수 있는 곳이 없어요. 다른 영화를 골라 드릴게요.", button: "다시 추천받기" },
+  ai_invalid: { message: "고르다가 길을 잃었어요.\n다시 해 볼까요?", button: "다시 시도" },
+  network: { message: "추천을 불러오지 못했어요.\n다시 해 볼까요?", button: "다시 시도" },
+  no_provider: { message: "지금은 볼 수 있는 곳이 없어요.", button: "다른 영화 추천" },
 } as const;
 export type ErrorKind = keyof typeof ERRORS;
-export type InputErrorKind = "empty_input" | "too_long" | "rate_limited" | "daily_cap";
-export type FailKind = "timeout" | "failed";
+export type InputErrorKind = "invalid_input" | "too_long" | "rate_limited" | "daily_cap";
+export type FailKind = "timeout" | "ai_invalid" | "network";
 
 // 상태 화면 모음(/states)에서 쓰는 목록: 어떤 상황인지와 어디에 뜨는지
 export const ERROR_STATES: { kind: ErrorKind; when: string; where: string }[] = [
-  { kind: "empty_input", when: "아무것도 안 쓰고 보냈을 때", where: "입력창 아래" },
+  { kind: "invalid_input", when: "서버가 읽을 수 없는 글을 보냈을 때", where: "입력창 아래" },
   { kind: "too_long", when: "300자를 다 채웠을 때", where: "입력창 아래 + 글자 수" },
   { kind: "rate_limited", when: "너무 자주 눌렀을 때", where: "입력창 아래" },
   { kind: "daily_cap", when: "오늘 추천 횟수를 다 썼을 때", where: "입력창 아래, 입력과 예시 칩이 잠김" },
   { kind: "timeout", when: "서버가 느릴 때", where: "고르는 과정 자리" },
-  { kind: "failed", when: "추천을 못 만들었을 때", where: "고르는 과정 자리" },
-  { kind: "no_ott", when: "볼 수 있는 OTT가 없을 때", where: "결과 화면의 볼 수 있는 곳 자리" },
+  { kind: "ai_invalid", when: "AI가 추천을 제대로 못 만들었을 때", where: "고르는 과정 자리" },
+  { kind: "network", when: "연결이 끊겨 추천을 못 불러왔을 때", where: "고르는 과정 자리" },
+  { kind: "no_provider", when: "볼 수 있는 OTT가 없을 때", where: "결과 화면의 볼 수 있는 곳 자리" },
 ];
+
+// 첫 화면의 "내 OTT". 배포 사이트와 같은 여섯 곳·같은 순서다. 고르지 않으면 "상관없어요"
+export const MY_OTT_CHOICES = ["netflix", "tving", "coupang", "disney", "wavve", "watcha"] as const;
+
+// 결과 화면 맨 위의 말 걸기. 실제로는 AI가 영화마다 새로 쓰는 문장이라, 시안에서는 방향 종류마다 예시 한 줄을 둔다
+export const RESULT_INTRO: Record<DirectionKind, string> = {
+  cry: "오늘은 참지 않고 실컷 울 수 있는 영화로 골라 봤어요.",
+  comfort: "오늘은 조용히 마음을 다독여 주는 영화로 골라 봤어요.",
+  shift: "오늘은 기분을 조금 바꿔 줄 수 있는 영화로 골라 봤어요.",
+  stay: "오늘의 이 기분을 그대로 이어 갈 수 있는 영화로 골라 봤어요.",
+  rest: "오늘은 이야기를 따라가느라 애쓰지 않아도 되는 영화로 골라 봤어요.",
+  energy: "다시 움직일 힘을 조금 얻을 수 있는 영화로 골라 봤어요.",
+  laugh: "오늘은 가볍게 웃을 수 있는 영화로 골라 봤어요.",
+  thrill: "다른 생각이 끼어들 틈 없이 빠져드는 영화로 골라 봤어요.",
+  vent: "보고 나면 속이 시원해지는 영화로 골라 봤어요.",
+  think: "다 보고 나서도 한참 여운이 남는 영화로 골라 봤어요.",
+};
 
 // 힘든 마음이 느껴지는 글(위기 표현)일 때 영화보다 먼저 보여 주는 안내. PRD "위기 표현 처리".
 // 문구 방향(2026-11-25, 우현과 논의): 상태를 단정하지 않고, 지시하지 않고, 짧게. 안내하는 곳은 109 하나.

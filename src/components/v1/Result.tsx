@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { ChevronDown, Star, ThumbsDown, ThumbsUp } from "lucide-react";
+import { Ban, ChevronDown, ChevronRight, MessageCircle, RefreshCw, Star, ThumbsUp } from "lucide-react";
 import Orb from "@/components/Orb";
-import { ERRORS, type Candidate } from "@/data/v1";
+import { DIRECTION_KIND, ERRORS, RESULT_INTRO, type Candidate, type OttId } from "@/data/v1";
 import { FeedbackFields } from "./FeedbackForm";
 import FeelCard from "./FeelCard";
 import WatchRow from "./WatchRow";
@@ -12,26 +12,34 @@ type Props = {
   movie: Candidate;
   /** 웹 배치. 1024px부터 왼쪽에 카드·후기·보러 가기, 오른쪽에 고른 이유와 반응을 둔다 */
   wide?: boolean;
-  /** 볼 수 있는 OTT가 하나도 없을 때. 보러 가기 자리에 안내와 '다시 추천받기'가 나온다 */
+  /** 볼 수 있는 OTT가 하나도 없을 때. 보러 가기 자리에 안내와 '다른 영화 추천'이 나온다 */
   noOtt?: boolean;
   /** 고민했던 후보 2~3편 (글로만 보여 준다) */
   considered: Candidate[];
   direction: string;
-  /** "지쳐 보여서"처럼, 읽은 마음을 말 걸기 문장에 넣는 말 */
-  seems: string;
+  /** 첫 화면에서 고른 내 OTT. 보러 가기에서 맨 앞에 오고 "내 OTT"로 읽힌다 */
+  myOtts: OttId[];
+  /** 다른 영화 추천 */
   onRetry: () => void;
   /** "의견 보내기"를 눌렀을 때 시트를 띄운다(모바일과 좁은 화면). 시트는 화면 전체를 덮어야 해서 부모가 띄운다.
    *  넓은 웹 화면에서는 이것을 부르지 않고, 버튼 바로 아래에 폼이 같은 칸 폭으로 펼쳐진다 */
   onFeedback: (opener: HTMLElement) => void;
 };
 
-const ghost = "press inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-line px-4 text-sm text-ink transition-colors duration-200 hover:border-amber/50 hover:text-amber-soft";
+// 반응 카드 세 칸(배포 사이트와 같은 모양): 아이콘 위, 글자 아래. 하나를 고르면 고른 칸만 켜지고 나머지 반응 칸은 잠긴다
+const react = (state: "idle" | "on" | "off") =>
+  `press flex min-h-[68px] flex-col items-center justify-center gap-2 rounded-2xl border px-1 py-3 text-center text-[13px] font-medium leading-tight ${
+    state === "on" ? "border-amber bg-amber/10 text-amber-soft" : state === "off" ? "border-white/10 text-ink-muted opacity-50" : "cursor-pointer border-white/15 text-ink hover:border-amber/50 hover:text-amber-soft"
+  }`;
 
 // 화면 3: 결과 (딱 1편). 믿을 근거를 먼저, 보러 가기는 그 바로 아래에 둔다.
-// 첫 화면: 말 걸기 → 카드(제목 + 평점·상영시간·장르) → 본 사람의 한 줄 → 볼 수 있는 곳(밀어서 고르는 보러 가기)
+// 2026-11-27 배포 사이트(feelm-movie.vercel.app)에 맞춤:
+//   말 걸기는 AI가 쓴 한 문장(시안은 방향 종류별 예시), "본 사람의 한 줄"은 없음, 내 OTT가 보러 가기 맨 앞,
+//   반응은 "추천 만족해요 · 이 영화 제외하기 · 다른 영화 추천" 세 칸 + "서비스 의견 남기기".
+// 첫 화면: 말 걸기 → 카드(제목 + 평점·상영시간·장르) → 볼 수 있는 곳(밀어서 고르는 보러 가기)
 // 그 아래: 고른 이유 · 줄거리 → 고민했던 후보 → 반응
-// 평점과 후기는 없을 수 있다(평가 100명 미만, 리뷰 없음). 없으면 그 자리만 빠지고 배치는 그대로다.
-export default function Result({ wide = false, noOtt = false, movie, considered, direction, seems, onRetry, onFeedback }: Props) {
+// 평점은 없을 수 있다(평가 100명 미만). 없으면 그 자리만 빠지고 배치는 그대로다.
+export default function Result({ wide = false, noOtt = false, movie, considered, direction, myOtts, onRetry, onFeedback }: Props) {
   const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState<"like" | "dislike" | null>(null);
   const [formOpen, setFormOpen] = useState(false); // 웹: 의견 폼이 제자리에 펼쳐져 있는지
@@ -68,9 +76,7 @@ export default function Result({ wide = false, noOtt = false, movie, considered,
     <div className={`flex flex-col pb-6 ${wide ? "lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start lg:gap-x-8 lg:px-4" : ""}`}>
       <div className={`rise flex items-start gap-3 px-4 pt-2 ${wide ? "lg:col-span-2 lg:px-0" : ""}`}>
         <Orb size={32} state="still" className="mt-1" />
-        <p className="font-serif text-lg leading-7">
-          지금 마음이 {seems} {direction.replace(/고 싶어요$/, "기 좋은")} 영화를 골랐어요. 어때요?
-        </p>
+        <p className="font-serif text-lg leading-7">{RESULT_INTRO[DIRECTION_KIND[direction] ?? "rest"]}</p>
       </div>
 
       {/* 카드는 떠오르지 않는다: 고르는 과정에서 확정된 카드가 이 자리로 옮겨 와서 그대로 이어진다 */}
@@ -98,26 +104,20 @@ export default function Result({ wide = false, noOtt = false, movie, considered,
             </p>
           }
         />
-
-        {movie.review && (
-          <figure className="rise mt-3 max-w-[320px] text-center" style={{ "--rise-delay": "0.1s" } as React.CSSProperties}>
-            <blockquote className="text-sm leading-relaxed">“{movie.review}”</blockquote>
-            <figcaption className="mt-0.5 text-[11px] text-ink-muted">본 사람의 한 줄</figcaption>
-          </figure>
-        )}
       </div>
 
       <div className={`rise mt-5 ${wide ? "lg:col-start-1" : ""}`} style={{ "--rise-delay": "0.2s" } as React.CSSProperties}>
         {/* 볼 수 있는 곳이 없으면 안내 상자가 온다. Figma "볼 수 있는 곳 없음 / 안내 상자"와 같은 값: 358×130, 안쪽 여백 16, 모서리 16, 글 14/20, 버튼 높이 44 · 좌우 20 · 간격 12 */}
         {noOtt ? (
           <div role="alert" className="mx-4 rounded-2xl border border-line bg-surface p-4 text-center">
-            <p className="text-sm leading-5">{ERRORS.no_ott.message}</p>
+            <p className="text-sm leading-5">{ERRORS.no_provider.message}</p>
             <button type="button" onClick={onRetry} className="press mt-3 inline-flex min-h-11 cursor-pointer items-center rounded-full bg-amber px-5 text-sm font-semibold text-black hover:bg-amber-soft">
-              {ERRORS.no_ott.button}
+              {ERRORS.no_provider.button}
             </button>
           </div>
         ) : (
-          <WatchRow otts={movie.otts} title={movie.titleKo} wide={wide} />
+          // 내 OTT에 있는 곳이 맨 앞에 온다(배포 사이트와 같다)
+          <WatchRow otts={[...movie.otts].sort((a, b) => Number(myOtts.includes(b)) - Number(myOtts.includes(a)))} mine={myOtts} title={movie.titleKo} wide={wide} />
         )}
       </div>
 
@@ -150,41 +150,39 @@ export default function Result({ wide = false, noOtt = false, movie, considered,
           )}
         </div>
 
-        <div className="mt-6 flex flex-col items-center gap-3">
-          <div className="flex min-h-11 items-center gap-2" role="group" aria-label="이 추천 어땠어요?">
-            {feedback ? (
-              <p role="status" className="text-sm text-amber-soft">
-                알려 주셔서 고마워요
-              </p>
-            ) : (
-              <>
-                <button type="button" onClick={() => setFeedback("like")} className={ghost}>
-                  <ThumbsUp size={16} aria-hidden />
-                  좋아요
-                </button>
-                <button type="button" onClick={() => setFeedback("dislike")} className={ghost}>
-                  <ThumbsDown size={16} aria-hidden />
-                  싫어요
-                </button>
-              </>
-            )}
-          </div>
-          <div className="flex flex-wrap justify-center gap-2">
-            <button type="button" onClick={onRetry} className="inline-flex min-h-11 cursor-pointer items-center rounded-full px-4 text-sm text-ink-muted transition-colors duration-200 hover:text-ink">
-              다시 추천받기
+        {/* 반응(배포 사이트와 같은 문구·순서). 만족·제외는 한 번만 고를 수 있고, 고르면 질문 자리에 "알려 주셔서 고마워요"가 뜬다.
+            GA: 추천 만족해요 → feedback_like, 이 영화 제외하기 → feedback_dislike, 다른 영화 추천 → retry_click, 서비스 의견 남기기 → opinion_click */}
+        <div className="mt-8 flex flex-col items-center">
+          <p id="react-q" role={feedback ? "status" : undefined} className={`text-sm ${feedback ? "text-amber-soft" : "text-ink-muted"}`}>
+            {feedback ? "알려 주셔서 고마워요" : "이번 영화 추천은 어떠셨나요?"}
+          </p>
+          <div role="group" aria-labelledby="react-q" className="mt-3 grid w-full grid-cols-3 gap-2">
+            <button type="button" disabled={!!feedback} onClick={() => setFeedback("like")} className={react(feedback === "like" ? "on" : feedback ? "off" : "idle")}>
+              <ThumbsUp size={20} aria-hidden />
+              추천 만족해요
+            </button>
+            <button type="button" disabled={!!feedback} onClick={() => setFeedback("dislike")} className={react(feedback === "dislike" ? "on" : feedback ? "off" : "idle")}>
+              <Ban size={20} aria-hidden />
+              이 영화 제외하기
+            </button>
+            <button type="button" onClick={onRetry} className={react("idle")}>
+              <RefreshCw size={20} aria-hidden />
+              다른 영화 추천
             </button>
           </div>
-          {/* 의견 보내기: 모바일은 시트가 뜨고, 넓은 웹 화면은 바로 아래에 폼이 펼쳐진다. 열 때 feedback_form_click 이벤트를 보낸다 */}
+          {/* 의견 보내기: 모바일은 시트가 뜨고, 넓은 웹 화면은 바로 아래에 폼이 펼쳐진다. 열 때 opinion_click 이벤트를 보낸다(배포 사이트 GA 이름) */}
           {/* 웹에서 폼이 펼쳐지면 이 글자 버튼은 접혀 사라진다(같은 자리에 폼이 온다). 접혀 있는 동안에는 눌리지도, 포커스가 가지도 않는다 */}
-          <div data-open={!formOpen} inert={formOpen} className={wide ? "fb-inline grid" : ""}>
+          <div data-open={!formOpen} inert={formOpen} className={`mt-4 ${wide ? "fb-inline grid" : ""}`}>
             <div className="min-h-0 overflow-hidden">
               <button
                 ref={formTrigger}
                 type="button"
                 onClick={onFeedbackClick}
-                className="inline-flex min-h-11 cursor-pointer items-center rounded-full px-4 text-xs text-ink-muted underline underline-offset-4 transition-colors duration-200 hover:text-ink"
+                className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-4 text-sm text-ink-muted transition-colors duration-200 hover:text-ink"
               >
-                의견 보내기
+                <MessageCircle size={16} aria-hidden />
+                서비스 의견 남기기
+                <ChevronRight size={16} aria-hidden />
               </button>
             </div>
           </div>
@@ -204,7 +202,7 @@ export default function Result({ wide = false, noOtt = false, movie, considered,
               className="fb-inline hidden w-full scroll-mb-6 lg:grid"
             >
               <div className="min-h-0 overflow-hidden">
-                <section ref={formSection} tabIndex={-1} aria-label="의견 보내기" className="rounded-2xl border border-line bg-surface text-left outline-none">
+                <section ref={formSection} tabIndex={-1} aria-label="서비스 의견 남기기" className="rounded-2xl border border-line bg-surface text-left outline-none">
                   <FeedbackFields key={formKey} onClose={closeForm} movieTitle={movie.titleKo} />
                 </section>
               </div>

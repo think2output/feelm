@@ -1,17 +1,26 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Check, ImagePlus, X } from "lucide-react";
+import { X } from "lucide-react";
 
-const KINDS = ["추천이 마음에 들었어요", "추천이 아쉬웠어요", "화면이 불편했어요", "이런 게 있으면 좋겠어요"];
-const TEXT_MAX = 500;
+// 2026-11-27: 배포 사이트(feelm-movie.vercel.app)의 "서비스 의견 남기기" 창과 같은 내용·문구로 맞췄다.
+// 만족도 다섯 단계(표정) + 자유 의견(1000자) → 의견 보내기. 만족도나 글 중 하나만 있어도 보낼 수 있다.
+// 담는 그릇은 시안의 것을 그대로 쓴다: 모바일은 아래에서 올라오는 시트, 넓은 웹 화면은 버튼 자리에서 펼침.
+const SCALE = [
+  { label: "아쉬웠어요", face: "😞" },
+  { label: "조금 아쉬웠어요", face: "🙁" },
+  { label: "보통이에요", face: "😐" },
+  { label: "좋았어요", face: "🙂" },
+  { label: "너무 좋았어요", face: "😍" },
+];
+const TEXT_MAX = 1000;
 const CLOSE_MS = 400; // 나가는 움직임 길이. globals.css의 .fb-sheet 닫힘 시간과 같아야 한다
 const DISMISS_PX = 120; // 이만큼 끌어내리면 닫는다
 const FLICK = 0.11; // 이보다 빠르게(px/ms) 아래로 튕기면 거리가 짧아도 닫는다
 
 type FieldsProps = {
   onClose: () => void;
-  /** 어떤 추천을 보고 연 것인지. 있으면 제목 아래에 영화 이름을 보여 준다 */
+  /** 어떤 추천을 보고 연 것인지(배포 사이트처럼 화면에는 쓰지 않는다) */
   movieTitle?: string;
   titleId?: string;
   /** 제목 줄 위에 얹는 것(시트의 손잡이)과, 제목 줄을 잡고 끌 때 쓰는 핸들러(시트만) */
@@ -20,44 +29,21 @@ type FieldsProps = {
   className?: string;
 };
 
-// 의견 폼의 내용. 시트(모바일)와 제자리 펼침(웹)이 같이 쓴다.
-// 무엇에 대한 이야기인지 고르고(하나), 글을 적고, 원하면 화면 캡처를 한 장 붙인다. 셋 중 하나만 있어도 보낼 수 있다.
-// 시안이라 실제로 보내지 않는다. 캡처도 이 브라우저 안에서 미리보기만 한다.
-export function FeedbackFields({ onClose, movieTitle, titleId, handle, grab, className = "" }: FieldsProps) {
-  const [kind, setKind] = useState<string | null>(null);
+// 의견 창의 내용. 시트(모바일)와 제자리 펼침(웹)이 같이 쓴다. 시안이라 실제로 보내지 않는다.
+export function FeedbackFields({ onClose, titleId, handle, grab, className = "" }: FieldsProps) {
+  const [score, setScore] = useState<number | null>(null);
   const [text, setText] = useState("");
-  const [shot, setShot] = useState<{ url: string; name: string } | null>(null);
   const [sent, setSent] = useState(false);
-  const file = useRef<HTMLInputElement>(null);
-  const shotUrl = useRef<string | null>(null);
-
-  // 닫혀서 사라질 때 미리보기 주소를 정리한다
-  useEffect(
-    () => () => {
-      if (shotUrl.current) URL.revokeObjectURL(shotUrl.current);
-    },
-    [],
-  );
-
-  const setCapture = (next: { url: string; name: string } | null) => {
-    if (shotUrl.current) URL.revokeObjectURL(shotUrl.current);
-    shotUrl.current = next?.url ?? null;
-    setShot(next);
-  };
-
-  const canSend = Boolean(kind || text.trim() || shot);
+  const canSend = score !== null || Boolean(text.trim());
 
   return (
     <div className={`flex min-h-0 flex-col ${className}`}>
       <div {...grab} className={`shrink-0 ${grab ? "touch-none" : ""}`}>
         {handle}
         <div className="flex items-start gap-3 px-5 pt-4">
-          <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="font-serif text-xl font-semibold leading-7">
-              {sent ? "고마워요. 잘 읽어 볼게요." : "의견을 들려주세요"}
-            </h2>
-            {!sent && <p className="mt-1 text-sm leading-5 text-ink-muted">{movieTitle ? `〈${movieTitle}〉 추천을 보고 든 생각을 편하게 적어 주세요.` : "쓰면서 든 생각을 편하게 적어 주세요."}</p>}
-          </div>
+          <h2 id={titleId} className="min-w-0 flex-1 whitespace-pre-line text-lg font-bold leading-7">
+            {sent ? "소중한 의견 감사합니다!\n더 좋은 영화 추천 경험으로 보답할게요." : "FEELM은 어떠셨나요? 🎬"}
+          </h2>
           <button type="button" onClick={onClose} aria-label="닫기" className="press -mr-2 -mt-1 grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-ink-muted hover:text-ink">
             <X size={20} aria-hidden />
           </button>
@@ -65,111 +51,67 @@ export function FeedbackFields({ onClose, movieTitle, titleId, handle, grab, cla
       </div>
 
       {sent ? (
-        <div className="fb-in flex flex-col items-center px-5 pb-6 pt-6 text-center">
-          {/* 보냈다는 확인. 드물게 보는 순간이라 여기에만 작은 등장 움직임을 준다 */}
-          <span className="fb-pop grid size-14 place-items-center rounded-full bg-amber/10 text-amber">
-            <Check size={24} aria-hidden />
-          </span>
-          <p role="status" className="mt-4 text-sm leading-relaxed text-ink-muted">
-            보내 주신 이야기는 FEELM을 다듬는 데 쓸게요.
-            <br />
+        <div className="fb-in flex flex-col px-5 pb-6 pt-4">
+          <p role="status" className="text-sm leading-relaxed text-ink-muted">
             (시안에서는 실제로 보내지지 않아요.)
           </p>
-          <button type="button" onClick={onClose} className="press mt-6 min-h-12 w-full cursor-pointer rounded-full border border-line text-base text-ink hover:border-amber/50 hover:text-amber-soft">
+          <button type="button" onClick={onClose} className="press mt-6 flex min-h-[50px] w-full cursor-pointer items-center justify-center rounded-xl bg-white/[0.07] text-base font-semibold text-ink hover:bg-white/[0.12]">
             닫기
           </button>
         </div>
       ) : (
         <form
-          className="no-scrollbar flex min-h-0 flex-col gap-5 overflow-y-auto px-5 pb-5 pt-5"
+          className="no-scrollbar flex min-h-0 flex-col overflow-y-auto px-5 pb-5 pt-2"
           onSubmit={(e) => {
             e.preventDefault();
             if (canSend) setSent(true);
           }}
         >
-          <fieldset>
-            <legend className="text-xs font-medium text-amber-soft">어떤 이야기인가요?</legend>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {KINDS.map((k) => {
-                const on = kind === k;
-                return (
-                  <button
-                    key={k}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => setKind(on ? null : k)}
-                    className={`press flex min-h-11 cursor-pointer items-center rounded-full border px-3.5 text-sm ${
-                      on ? "border-amber bg-amber/10 text-amber-soft" : "border-white/15 bg-bg/60 text-ink hover:border-amber/50 hover:text-amber-soft"
-                    }`}
-                  >
-                    {k}
-                  </button>
-                );
-              })}
-            </div>
-          </fieldset>
+          <p className="text-sm leading-relaxed">더 좋은 영화 추천 경험을 만들 수 있도록 여러분의 솔직한 이야기를 들려주세요.</p>
 
-          <label className="block">
-            <span className="text-xs font-medium text-amber-soft">자세히 알려 주세요 (선택)</span>
+          <div role="radiogroup" aria-label="FEELM의 영화 추천은 만족스러우셨나요?" className="mt-4 grid grid-cols-5 gap-2">
+            {SCALE.map((s, i) => (
+              <button
+                key={s.label}
+                type="button"
+                role="radio"
+                aria-checked={score === i}
+                aria-label={s.label}
+                onClick={() => setScore(i)}
+                className={`press grid min-h-[50px] cursor-pointer place-items-center rounded-xl border text-2xl leading-none ${
+                  score === i ? "border-amber bg-amber/10" : "border-transparent bg-white/[0.07] hover:border-white/20"
+                }`}
+              >
+                <span aria-hidden>{s.face}</span>
+              </button>
+            ))}
+          </div>
+          <div aria-hidden className="mt-2 flex justify-between text-sm">
+            <span>{SCALE[0].label}</span>
+            <span>{SCALE[4].label}</span>
+          </div>
+
+          <label className="mt-4 block">
+            <span className="sr-only">좋았던 점이나 아쉬웠던 점을 자유롭게 남겨주세요.</span>
             <textarea
               value={text}
               onChange={(e) => setText(e.target.value)}
               maxLength={TEXT_MAX}
-              rows={4}
-              placeholder="예) 추천 이유가 조금 더 길었으면 좋겠어요"
-              className="mt-2 block w-full resize-none rounded-2xl border border-white/25 bg-bg/60 px-4 py-3 text-base leading-relaxed text-ink transition-colors duration-300 placeholder:text-ink-muted focus:border-amber/60"
+              rows={3}
+              placeholder="좋았던 점이나 아쉬웠던 점을 자유롭게 남겨주세요."
+              className="block w-full resize-none rounded-xl border border-white/25 bg-transparent px-3 py-2.5 text-base leading-relaxed text-ink transition-colors duration-300 placeholder:text-ink-muted focus:border-amber/60"
             />
-            <span className={`mt-1 block text-right text-xs tabular-nums ${text.length >= TEXT_MAX ? "text-danger" : "text-ink-muted"}`}>
-              {text.length} / {TEXT_MAX}
-            </span>
           </label>
+          <p className="mt-1.5 text-xs text-ink-muted">이름·연락처 같은 개인정보는 적지 말아 주세요.</p>
 
-          <div>
-            <p className="text-xs font-medium text-amber-soft">화면 캡처 (선택)</p>
-            <input
-              ref={file}
-              type="file"
-              accept="image/*"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = "";
-                if (f) setCapture({ url: URL.createObjectURL(f), name: f.name });
-              }}
-              className="hidden"
-              tabIndex={-1}
-              aria-hidden
-            />
-            {shot ? (
-              <div className="mt-2 flex items-center gap-3 rounded-2xl border border-line bg-bg/60 p-2">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={shot.url} alt="첨부한 화면 캡처 미리보기" className="size-14 shrink-0 rounded-xl object-cover" />
-                <p className="min-w-0 flex-1 truncate text-sm text-ink">{shot.name}</p>
-                <button type="button" aria-label="첨부한 화면 캡처 빼기" onClick={() => setCapture(null)} className="press grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-ink-muted hover:text-ink">
-                  <X size={18} aria-hidden />
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => file.current?.click()}
-                className="press mt-2 flex min-h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-white/25 text-sm text-ink-muted hover:border-amber/50 hover:text-amber-soft"
-              >
-                <ImagePlus size={18} aria-hidden />
-                화면 캡처 한 장 붙이기
-              </button>
-            )}
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <button
-              type="submit"
-              aria-disabled={!canSend}
-              className={`press min-h-12 w-full cursor-pointer rounded-full bg-amber text-base font-semibold text-black hover:bg-amber-soft ${canSend ? "" : "cursor-default opacity-40 hover:bg-amber"}`}
-            >
-              보내기
-            </button>
-            <p className="text-center text-[11px] leading-relaxed text-ink-muted">이름이나 연락처는 받지 않아요.</p>
-          </div>
+          <button
+            type="submit"
+            disabled={!canSend}
+            className="press mt-4 flex min-h-[50px] w-full cursor-pointer items-center justify-center rounded-xl bg-white/[0.07] text-base font-semibold text-ink hover:bg-white/[0.12] disabled:cursor-default disabled:text-ink-muted disabled:hover:bg-white/[0.07]"
+          >
+            의견 보내기
+          </button>
+          <p className="mt-4 text-center text-sm text-ink">보내주신 의견은 서비스 개선에 활용되며, 개별 답변은 제공되지 않습니다.</p>
         </form>
       )}
     </div>

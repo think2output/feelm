@@ -8,7 +8,8 @@ import { OTTS, type OttId } from "@/data/v1";
 // 밀 수 있다는 단서 넷 — 개수 표기("3곳"), 오른쪽에 걸쳐 보이는 다음 버튼, 아래의 점, 처음 한 번의 살짝 움직임.
 // 한 곳뿐이면 줄이 아니라 꽉 찬 버튼 하나다. 버튼을 누르면 그 OTT로 바로 넘어간다(시안에서는 넘어가지 않고 문구로만 알린다).
 // wide(웹 배치)이면 1024px부터는 밀어서 고르지 않는다. 화면이 넓으니 볼 수 있는 곳을 한꺼번에 다 보여 주고, 점과 살짝 움직임도 뺀다.
-export default function WatchRow({ otts, title, wide = false }: { otts: OttId[]; title: string; wide?: boolean }) {
+// mine: 첫 화면에서 고른 내 OTT. 화면 읽기 프로그램에 "내 OTT"라고 함께 읽어 준다(배포 사이트와 같다)
+export default function WatchRow({ otts, title, wide = false, mine = [] }: { otts: OttId[]; title: string; wide?: boolean; mine?: OttId[] }) {
   const track = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
   const [went, setWent] = useState<string | null>(null);
@@ -37,7 +38,7 @@ export default function WatchRow({ otts, title, wide = false }: { otts: OttId[];
   };
 
   return (
-    <section aria-label="볼 수 있는 곳">
+    <section aria-label="지금 볼 수 있는 곳">
       <p className="px-4 text-xs text-ink-muted">
         지금 볼 수 있는 곳{many && <span className="text-ink"> · {otts.length}곳</span>}
       </p>
@@ -74,7 +75,7 @@ export default function WatchRow({ otts, title, wide = false }: { otts: OttId[];
               <span className="min-w-0 flex-1 truncate text-sm font-semibold">{ott.name}에서 보러 가기</span>
               <ExternalLink size={16} aria-hidden className="shrink-0" />
               <span className="sr-only">
-                ({title}, 새 창{many ? `, ${otts.length}곳 중 ${i + 1}번째` : ""})
+                ({title}, 새 창{mine.includes(id) ? ", 내 OTT" : ""})
               </span>
             </a>
           );
