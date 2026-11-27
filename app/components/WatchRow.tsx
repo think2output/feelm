@@ -69,7 +69,7 @@ export default function WatchRow({ providers, title, onGo }: Props) {
       >
         {list.map((p, i) => {
           // 버튼 안 흰 알약에 넣는 글자 로고 (ottLogos.ts). 거기 없는 OTT가 생기면 서버가 준 TMDB 로고를 대신 쓴다
-          const local = (OTT_LOGO as Partial<Record<OttId, { src: string }>>)[p.id]?.src;
+          const local = (OTT_LOGO as Partial<Record<OttId, { src: string; w: number }>>)[p.id];
           return (
             <a
               key={p.id}
@@ -92,12 +92,15 @@ export default function WatchRow({ providers, title, onGo }: Props) {
               } ${i === active ? "" : "opacity-70"}`}
             >
               <span className="grid h-10 w-[76px] shrink-0 place-items-center rounded-full bg-white px-2.5">
+                {/* 하-5(QA 11/27 "로고 크기 세부 조정"): 로고마다 태오가 맞춘 폭을 쓴다(ottLogos.ts). 높이는 그림 비율대로 따라온다.
+                    전에는 모든 로고를 높이 18px에 맞춰서, 가로로 긴 로고는 작고 짧은 로고는 크게 보였다 */}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={local ?? tmdbImage(p.logo_path, "w92")}
+                  src={local?.src ?? tmdbImage(p.logo_path, "w92")}
                   alt=""
                   draggable={false}
-                  className={local ? "max-h-[18px] w-full object-contain" : "size-7 rounded-md object-cover"}
+                  style={local ? { width: local.w } : undefined}
+                  className={local ? "h-auto max-w-none shrink-0" : "size-7 rounded-md object-cover"}
                 />
               </span>
               <span className="min-w-0 flex-1 truncate text-sm font-semibold">
