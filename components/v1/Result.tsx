@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Ban, ChevronDown, ChevronRight, Feather, MessageCircle, RefreshCw, Star, ThumbsUp, Timer, Waves } from "lucide-react";
+import { Ban, ChevronDown, ChevronRight, Feather, Info, MessageCircle, RefreshCw, Star, ThumbsUp, Timer, Waves } from "lucide-react";
 import FaceIcon from "./FaceIcon";
 import Orb from "@/components/Orb";
 import { DIRECTION_KIND, ERRORS, OTTS, RESULT_INTRO, type Candidate, type OttId } from "@/data/v1";
-import { AUDIENCE, AUDIENCE_SOURCE, AUDIENCE_TITLE } from "@/data/v1-audience";
+import { AUDIENCE, AUDIENCE_SOURCE, AUDIENCE_SOURCE_LABEL, AUDIENCE_TITLE } from "@/data/v1-audience";
 import { FeedbackFields } from "./FeedbackForm";
 import FeelCard from "./FeelCard";
 import WatchRow from "./WatchRow";
@@ -61,6 +61,19 @@ export default function Result({ wide = false, noOtt = false, movie, considered,
   const formBox = useRef<HTMLDivElement>(null);
   const formTrigger = useRef<HTMLButtonElement>(null);
   const formId = useId();
+  const [tip, setTip] = useState(false); // 관객 반응 출처 말풍선: 폰에서는 눌러서 연다(웹은 올리거나 탭 키로 가도 뜬다)
+  const tipBox = useRef<HTMLSpanElement>(null);
+  const tipId = useId();
+
+  // 말풍선이 열려 있으면 바깥을 누르거나 Esc로 닫는다
+  useEffect(() => {
+    if (!tip) return;
+    const out = (e: PointerEvent) => { if (!tipBox.current?.contains(e.target as Node)) setTip(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setTip(false); };
+    document.addEventListener("pointerdown", out);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", out); document.removeEventListener("keydown", esc); };
+  }, [tip]);
 
   const formSection = useRef<HTMLElement>(null);
   const formUsed = useRef(false);
@@ -203,14 +216,36 @@ export default function Result({ wide = false, noOtt = false, movie, considered,
           {/* 관객 반응(시안): 유튜브 리뷰 댓글을 AI가 요약한 2~3줄. 댓글이 없는 영화는 칸이 통째로 숨겨진다 */}
           {AUDIENCE[movie.id] && (
             <div>
-              <dt className="text-xs font-medium text-amber-soft">{AUDIENCE_TITLE}</dt>
+              {/* 출처는 제목 옆 아이콘의 말풍선으로 옮겼다. 아이콘은 작게 보이지만 누르는 영역은 44px이다 */}
+              <dt className="flex items-center gap-1.5 text-xs font-medium text-amber-soft">
+                {AUDIENCE_TITLE}
+                <span ref={tipBox} className="group relative inline-flex">
+                  <button
+                    type="button"
+                    aria-label={AUDIENCE_SOURCE_LABEL}
+                    aria-describedby={tipId}
+                    aria-expanded={tip}
+                    onClick={() => setTip((v) => !v)}
+                    onBlur={() => setTip(false)}
+                    className="relative flex size-4 cursor-pointer items-center justify-center rounded-full text-ink-muted before:absolute before:-inset-3.5 before:content-[''] hover:text-ink"
+                  >
+                    <Info size={14} aria-hidden />
+                  </button>
+                  <span
+                    id={tipId}
+                    role="tooltip"
+                    className={`pointer-events-none absolute left-1/2 top-full z-10 mt-2 w-max max-w-[200px] -translate-x-1/2 rounded-lg border border-line bg-surface-2 px-2.5 py-1.5 text-[11px] font-normal leading-4 text-ink shadow-lg transition-opacity duration-150 motion-reduce:transition-none group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:opacity-100 ${tip ? "opacity-100" : "opacity-0"}`}
+                  >
+                    {AUDIENCE_SOURCE}
+                  </span>
+                </span>
+              </dt>
               <dd className="mt-1">
                 <ul className="list-disc space-y-1 pl-4 text-ink-muted marker:text-ink-muted/60">
                   {AUDIENCE[movie.id].map((line) => (
                     <li key={line}>{line}</li>
                   ))}
                 </ul>
-                <p className="mt-2 text-[11px] leading-4 text-ink-muted/70">{AUDIENCE_SOURCE}</p>
               </dd>
             </div>
           )}
