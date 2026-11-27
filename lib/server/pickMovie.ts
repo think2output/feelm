@@ -4,6 +4,7 @@ import { ALWAYS_AVOID, DARK_THEMES, careFor, touchesAny } from "./care";
 import { AiError, BudgetError, chatJson } from "./openai";
 import { rejectReason } from "./rejectReason";
 import { detailUrls, findMovie, movieInfo, type MovieInfo } from "./tmdb";
+import { pickOne } from "./variety";
 
 // 추천 (임시 로직: 설계 문서 "추천 흐름" 2~4번).
 // 순서: 피할 소재 계산 → AI가 후보 8편(getCandidates) → TMDB로 실제 영화 확인 → 거르기 → 1편.
@@ -46,6 +47,7 @@ function systemPrompt(avoidThemes: string[]) {
   return `너는 지금 기분에 맞는 영화를 골라 주는 큐레이터다. 반드시 JSON 하나로만 답한다.
 한국의 넷플릭스·티빙·쿠팡플레이·디즈니+·웨이브·왓챠에서 볼 수 있을 법한, 실제로 있는 영화만 고른다. 지어내지 않는다.
 후보는 정확히 ${CANDIDATES}편, 어울리는 순서대로. 서로 비슷한 영화만 몰리지 않게 한다.
+누구나 아는 대표작만 고르지 말고, 덜 알려졌지만 지금 기분에 잘 맞는 영화도 섞는다.
 ${avoidThemes.length ? `다음 소재가 중심인 영화는 고르지 않는다: ${avoidThemes.join(", ")}\n` : ""}각 후보: title(한국어 제목), original_title(원제, 원어 그대로), year(개봉 연도 숫자),
 pick_reason(이 영화를 추천하는 이유, 사용자 기분 기준 한 문장), skip_reason(이번엔 고르지 않을 때 이유, 한 문장).
 message: 사용자에게 건네는 말 한두 문장. 해요체. 영화 제목은 넣지 않는다.
@@ -133,7 +135,9 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
 
   // "상관없어요"(빈 배열)면 OTT로 거르지 않는다. 내 OTT에 없으면 국내 OTT 어디든 있는 영화로 넓힌다(조건 풀기 2단계).
   const mine = (m: Checked) => req.my_ott.length === 0 || m.info.providers.some((p) => req.my_ott.includes(p.id));
-  const chosen = checked.find((m) => m.info.providers.length > 0 && mine(m)) ?? checked.find((m) => m.info.providers.length > 0);
+  // AI 1등을 그대로 쓰지 않고 위쪽 몇 편 중 무작위로 고른다(같은 영화만 나오는 문제, variety.ts)
+  const onAnyOtt = (m: Checked) => m.info.providers.length > 0;
+  const chosen = pickOne(checked, (m) => onAnyOtt(m) && mine(m), onAnyOtt);
   if (!chosen) return { ok: false, error: "no_provider" };
 
   const { keywords, ...movie } = chosen.info; // keywords는 거르기에만 쓰고 응답에는 넣지 않는다
