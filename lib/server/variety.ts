@@ -1,4 +1,8 @@
 import "server-only";
+import type { SeenMovie } from "@/types/api";
+
+// types/api.ts의 MAX_SEEN과 같은 값. 서버 단위 테스트(node)가 "@/" 경로의 값을 못 읽어 여기 따로 둔다
+const MAX_SEEN = 20;
 
 // 추천이 매번 같은 영화로 몰리지 않게 하는 장치 (임시 로직 보강, 11/27).
 // AI는 같은 입력에 거의 같은 순서로 후보를 낸다. 1등을 그대로 쓰면 같은 문장에 3번 모두 '패딩턴 2'가 나왔다.
@@ -14,4 +18,22 @@ export function pickOne<T>(list: T[], ok: (x: T) => boolean, fallback: (x: T) =>
   const pool = primary.length ? primary : list.filter(fallback);
   if (!pool.length) return undefined;
   return pool[Math.floor(rnd() * Math.min(TOP_PICKS, pool.length))];
+}
+
+/**
+ * 화면이 보낸 "최근 추천받은 영화"(seen)를 읽는다. 브라우저가 보낸 값이라 하나씩 확인하고,
+ * 틀린 항목은 버린다(선택 칸이라 요청 전체를 거절하지 않음). 앞에서부터 MAX_SEEN편만 쓴다.
+ * 제목은 AI 지시문에 들어가므로 길이를 제한한다.
+ */
+export function parseSeen(raw: unknown): SeenMovie[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (s): s is SeenMovie =>
+        typeof s === "object" && s !== null &&
+        Number.isInteger(s.id) && s.id > 0 &&
+        typeof s.title === "string" && s.title.length > 0 && s.title.length <= 100,
+    )
+    .slice(0, MAX_SEEN)
+    .map((s) => ({ id: s.id, title: s.title }));
 }

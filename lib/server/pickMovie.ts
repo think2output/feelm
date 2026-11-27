@@ -76,7 +76,9 @@ function within<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
 async function getCandidates(req: RecommendRequest, avoidThemes: string[], deadline: number) {
   // 고른 OTT를 AI에게 알려 준다. 모르고 고르면 후보 8편이 모두 다른 OTT 영화라 넓혀지는 경우가 생겼다(QA 상-1).
   const ott = req.my_ott.length ? `\n사용자가 구독한 OTT: ${req.my_ott.map((o) => OTT_NAME[o]).join(", ")} (한국에서 이 OTT로 볼 수 있는 영화를 우선 고른다)` : "";
-  const user = `사용자 문장: ${req.text}\n감정: ${req.emotion}\n원하는 것: ${DIRECTION_ASK[req.direction]}${ott}`;
+  // 이 브라우저에서 최근 추천한 영화는 AI에게 미리 알려 빼게 한다. 그래도 내면 아래 pickMovie에서 ID로 한 번 더 거른다.
+  const seen = req.seen?.length ? `\n이미 추천한 영화(고르지 않는다): ${req.seen.map((s) => s.title).join(", ")}` : "";
+  const user = `사용자 문장: ${req.text}\n감정: ${req.emotion}\n원하는 것: ${DIRECTION_ASK[req.direction]}${ott}${seen}`;
   let failure: ApiError = "ai_invalid";
   for (let attempt = 0; attempt < 2; attempt++) {
     const left = deadline - Date.now();
@@ -115,6 +117,8 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
 
   // 후보를 동시에(병렬로) 확인한다. 못 찾은 영화·포스터/줄거리 없는 영화·성인물·피할 소재 영화는 버린다.
   // 한 후보에 TMDB를 여러 번 차례로 부르므로(검색 최대 2번 + 상세) 남은 시간 안에 못 끝난 후보는 버린다.
+  // 최근 추천받은 영화(seen)도 버린다. 추천작뿐 아니라 연출용 탈락 후보에도 다시 보이지 않게.
+  const seenIds = new Set((req.seen ?? []).map((s) => s.id));
   const checkBudget = deadline - Date.now() - DETAIL_RESERVE_MS;
   const checked = (
     await Promise.all(
@@ -123,7 +127,7 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
           (async (): Promise<Checked | null> => {
             const id = await findMovie(c.title, c.original_title, c.year);
             const info = id ? await movieInfo(id) : null;
-            return info && !touchesAny(info.keywords, avoid) ? { c, info } : null;
+            return info && !seenIds.has(info.id) && !touchesAny(info.keywords, avoid) ? { c, info } : null;
           })(),
           checkBudget,
           null,

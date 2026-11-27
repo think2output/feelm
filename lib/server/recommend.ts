@@ -18,6 +18,7 @@ import { mockErrorFor, mockRecommend, mockRecommendV0 } from "./mockRecommend";
 import { aiReady } from "./openai";
 import { pickMovie } from "./pickMovie";
 import { tmdbReady } from "./tmdb";
+import { parseSeen } from "./variety";
 
 // POST /api/recommend 처리 순서
 // - 첫 배포 모양(요청에 emotion·direction 있음): ① 입력 검사 → ② 요청 제한 → ③ 추천
@@ -74,7 +75,8 @@ function parseRequest(raw: unknown): Parsed | null {
     const emotion = r.emotion as EmotionId;
     // 방향은 그 감정의 칩 목록 안에 있어야 해요. "그냥 골라 주세요"도 화면이 목록 안의 값을 채워 보내요.
     if (!EMOTION_DIRECTIONS[emotion].options.includes(r.direction as DirectionId)) return null;
-    return { kind: "v1", req: { ...base, my_ott, emotion, direction: r.direction as DirectionId } };
+    // seen(최근 추천받은 영화)은 선택 칸이라, 틀린 항목은 버리고 요청은 통과시켜요 (variety.ts)
+    return { kind: "v1", req: { ...base, my_ott, emotion, direction: r.direction as DirectionId, seen: parseSeen(r.seen) } };
   }
 
   if (r.skip_crisis_check !== undefined && typeof r.skip_crisis_check !== "boolean") return null;
