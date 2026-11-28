@@ -1,0 +1,103 @@
+import "server-only";
+import type { DirectionId, EmotionId } from "@/types/api";
+
+// 추천 RAG(영화 표 검색으로 후보를 뽑는 방식)의 규칙 표를 한 곳에 모았다.
+// 숫자의 근거는 검색 미리 보기(11/28, 평가 문장 18개)와 설계서 "추천 RAG 설계서" 4·5·7장이다.
+// 규칙을 바꿀 때는 여기 숫자만 바꾸면 되도록 코드에 흩어 두지 않았다.
+
+/**
+ * 방향마다 영화의 "보고 난 뒤 감정"(after_feel) 글과 비교할 문장.
+ * 화면 칩 문구("웃고 싶어요")를 쓰면 안 된다: 바람을 말하는 문장이라 영화의 감정 글과 모양이 달라,
+ * 실험에서 방향 점수와 거의 무관하거나 반대로 나왔다(thrill −0.37). 방향마다 더 잘 맞은 문장을 골랐다.
+ * 이 문장을 바꾸면 ragVectors.ts도 다시 만들어야 한다.
+ */
+export const DIRECTION_TEXT: Record<DirectionId, string> = {
+  cry: "실컷 울 수 있는 영화",
+  comfort: "마음이 따뜻해지고 다독임을 받은 듯 차분하게 위로받는다",
+  shift: "하던 걱정을 잊고 기분이 환기되어 한결 가벼워진다",
+  stay: "내 마음을 알아주는 것 같아 조용히 공감하며 그 감정에 머문다",
+  rest: "아무 생각 없이 편하게 볼 수 있는 영화",
+  energy: "다시 해 보고 싶다는 용기와 힘을 얻는다",
+  laugh: "가볍게 웃을 수 있는 영화",
+  thrill: "숨죽이고 빠져들어 긴장감과 짜릿함을 느낀다",
+  vent: "속이 시원해지는 통쾌한 영화",
+  think: "영화가 끝난 뒤에도 오래 곱씹게 되는 깊은 여운이 남는다",
+};
+
+/**
+ * 점수를 합칠 때의 비중. dir: 고른 방향에 맞는가 / feel: 나와 같은 마음의 인물이 나오는가 / sit: 내 상황과 닮았는가.
+ * 머물기·울기 쪽은 내 상황과 닮은 영화가 도움이 되지만, 벗어나고 싶은 쪽(기분 전환·쉬기·웃기)은
+ * 닮은 상황을 다시 보여 주면 안 되므로 경험 비중이 0이다. 같은 이별 문장도 방향에 따라 다른 영화가 나온다.
+ */
+export const WEIGHTS: Record<DirectionId, { dir: number; feel: number; sit: number }> = {
+  stay: { dir: 0.4, feel: 0.3, sit: 0.3 },
+  cry: { dir: 0.4, feel: 0.3, sit: 0.3 },
+  think: { dir: 0.5, feel: 0.25, sit: 0.25 },
+  comfort: { dir: 0.55, feel: 0.3, sit: 0.15 },
+  vent: { dir: 0.6, feel: 0.25, sit: 0.15 },
+  thrill: { dir: 0.75, feel: 0.25, sit: 0 },
+  energy: { dir: 0.75, feel: 0.25, sit: 0 },
+  shift: { dir: 0.8, feel: 0.2, sit: 0 },
+  rest: { dir: 0.8, feel: 0.2, sit: 0 },
+  laugh: { dir: 0.8, feel: 0.2, sit: 0 },
+};
+
+/** 조심할 상황에 걸린 사람은 경험 문장 대신 "필요한 것" 문장(care.ts의 seed)으로 찾는다. 그때 그 문장의 비중 */
+export const SEED_WEIGHT = 0.25;
+
+/** 마음이 약해져 있는 감정. 이때는 자살·우울한 결말처럼 어두운 소재를 뺀다 (pickMovie.ts의 규칙과 같다) */
+export const TENDER: EmotionId[] = ["sad", "tired", "anxious", "lonely", "listless"];
+export const DARK_TAGS = ["자살", "안락사", "자해", "우울한 결말"];
+
+/**
+ * care.ts의 조심할 상황(CARES 순서 그대로)마다 영화 표에서 거를 소재 이름.
+ * 사별에 투병을 같이 넣은 이유: 엄마를 잃은 사람에게 엄마가 입원한 영화(이웃집 토토로)가 1등으로 올라왔다(미리 보기).
+ */
+export const CARE_TAGS: string[][] = [
+  ["반려동물 죽음"],
+  ["사별", "투병"],
+  ["투병", "사별"],
+  ["자살", "자해", "안락사"],
+  ["따돌림", "사별", "투병", "자살", "우울한 결말"],
+  ["학대"],
+  ["유산"],
+];
+/** CARES에서 "폭력과 학대"의 자리. 이 상황에서만 폭력이 중심인 영화를 뺀다(폭력 태그는 영화 절반에 붙어 있어 늘 빼면 액션이 통째로 빠진다) */
+export const VIOLENCE_CARE = 5;
+/**
+ * 사용자가 "비슷한 이야기를 보고 싶다"고 했거나 "실컷 울기"를 골랐어도 계속 거르는 상황: 자살·자해 생각(3), 폭력·학대 피해(5).
+ * 사별한 사람이 함께 울 영화를 찾는 것과 달리, 이 두 상황은 그 소재를 다시 보여 주는 쪽의 위험이 더 크다(임시 로직도 이 경우는 걸렀다).
+ */
+export const KEEP_WHEN_WANTED = [3, 5];
+/** 죽음이 중심인 영화까지 빼는 상황: 반려동물의 죽음, 가까운 사람의 죽음, 투병 */
+export const DEATH_CARES = [0, 1, 2];
+
+/** 점수 위쪽 SAMPLE_POOL편에서 AI_CANDIDATES편을 무작위로 뽑아 AI에게 보여 주고, AI는 RANKED편의 순위를 정한다 */
+export const SAMPLE_POOL = 30;
+export const AI_CANDIDATES = 12;
+export const RANKED = 5;
+
+/**
+ * 임시 로직(AI가 기억으로 후보를 냄)으로 넘어가는 기준(11/28 동훈 결정):
+ * 내 OTT에서 걸러지고 남은 영화 중 방향 점수가 MIN_DIRECTION_SCORE 이상인 영화가 MIN_POOL편보다 적을 때.
+ * 영화 표 안에서 다른 OTT로 넓히지 않는다. 사용자에게는 내 OTT에 있는지가 먼저다.
+ */
+export const MIN_POOL = 12;
+export const MIN_DIRECTION_SCORE = 0.5;
+
+/** 유명한 영화(평가 수가 많은 영화)만 몰리지 않게, AI에게 보여 줄 후보 중 이런 영화는 BLOCKBUSTER_MAX편까지만 */
+export const BLOCKBUSTER_VOTES = 10000;
+export const BLOCKBUSTER_MAX = 6;
+
+/** 검색 단계(문장 나누기~후보 뽑기)에 쓸 수 있는 시간. 임시 로직이 혼자 7.5~8.4초 걸려, 이보다 늦게 넘어가면 전체 15초 안에 못 끝난다 */
+export const SEARCH_BUDGET_MS = 4500;
+
+/**
+ * 아직 켜지 않은 기준 두 개. null이면 적용하지 않고 값만 추적 기록에 남긴다(11/28 동훈 결정).
+ * 미리 보기에서 이 숫자들이 좋은 경우와 나쁜 경우를 구분하지 못했다(뜻 없는 문장 0.66~0.77, 멀쩡한 문장 0.72~0.83).
+ * 다만 시험한 문장이 적어서 확정은 아니다. 추천을 여러 번 시험해 문제가 보이면 기록한 값을 근거로 숫자를 넣는다.
+ * MIN_FEEL_SIM: 가장 닮은 영화의 감정 유사도가 이보다 낮으면 임시 로직으로.
+ * NEAR_SITUATION_MAX: 경험 문장과 영화 상황의 닮음이 이 값 이상이면 그 영화를 뺀다(아픈 경험을 다시 보여 주지 않으려는 안전망).
+ */
+export const MIN_FEEL_SIM: number | null = null;
+export const NEAR_SITUATION_MAX: number | null = null;
