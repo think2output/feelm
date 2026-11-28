@@ -128,23 +128,28 @@ test.describe("반응 카드", () => {
 test.describe("관객 반응 (먼저 본 사람들)", () => {
   const NOTES = ["잔잔해서 쉬는 날 보기 좋았다는 반응이 많아요", "음식 장면이 마음을 편하게 해 준대요", "큰 사건 없이 흘러가서 심심하다는 사람도 있어요"];
   const title = (page: import("@playwright/test").Page) => page.getByText(copy.result.audienceTitle, { exact: true });
+  /** "AI가 요약했다"는 안내: 제목 옆 ⓘ 아이콘(tip)을 올리거나 누르면 말풍선(source)으로 뜬다 */
   const source = (page: import("@playwright/test").Page) => page.getByText(copy.result.audienceSource, { exact: true });
+  const tip = (page: import("@playwright/test").Page) => page.getByRole("button", { name: copy.result.audienceSource });
   /** 정보 상자에서 "먼저 본 사람들" 항목 */
   const box = (page: import("@playwright/test").Page) => page.locator("dl > div").filter({ has: title(page) });
 
-  test('3줄이 오면 제목, 항목 3개, "AI 요약" 표시가 줄거리 아래에 보인다', async ({ page }) => {
+  test('3줄이 오면 제목, 항목 3개, ⓘ 아이콘이 줄거리 아래에 보인다', async ({ page }) => {
     await mockApi(page, { recommend: recommendOk({ audience_notes: NOTES }) });
     await goToResult(page);
 
     await expect(title(page)).toBeVisible();
     await expect(box(page).getByRole("listitem")).toHaveText(NOTES);
-    await expect(source(page)).toBeVisible();
+    await expect(tip(page)).toBeVisible();
+    // 안내 문장은 칸 아래에 늘 보이지 않는다. 아이콘을 건드리기 전에는 말풍선이 닫혀 있다
+    await expect(source(page)).toBeHidden();
+    await expect(box(page).locator("dd")).not.toContainText(copy.result.audienceSource);
     // 정보 상자의 세 번째 항목이다: 고른 이유 → 줄거리 → 먼저 본 사람들
     const terms = await page.locator("dl > div > dt").allTextContents();
     expect(terms).toHaveLength(3);
     expect(terms[0]).toBe(copy.result.reason);
     expect(terms[1]).toContain(copy.result.overview);
-    expect(terms[2]).toBe(copy.result.audienceTitle);
+    expect(terms[2]).toContain(copy.result.audienceTitle);
   });
 
   test("1줄만 와도 칸이 보인다", async ({ page }) => {
@@ -153,22 +158,69 @@ test.describe("관객 반응 (먼저 본 사람들)", () => {
 
     await expect(title(page)).toBeVisible();
     await expect(box(page).getByRole("listitem")).toHaveText(NOTES.slice(0, 1));
-    await expect(source(page)).toBeVisible();
+    await expect(tip(page)).toBeVisible();
   });
 
   for (const [name, movie] of [
     ["칸이 없을 때", {}],
     ["빈 배열일 때", { audience_notes: [] as string[] }],
   ] as const) {
-    test(`${name}는 제목과 "AI 요약" 표시까지 아무것도 보이지 않는다`, async ({ page }) => {
+    test(`${name}는 제목과 ⓘ 아이콘까지 아무것도 보이지 않는다`, async ({ page }) => {
       await mockApi(page, { recommend: recommendOk(movie) });
       await goToResult(page);
 
       await expect(title(page)).toHaveCount(0);
       await expect(source(page)).toHaveCount(0);
+      await expect(tip(page)).toHaveCount(0);
       await expect(page.locator("dl > div")).toHaveCount(2); // 고른 이유, 줄거리만
     });
   }
+
+  test("ⓘ 아이콘에 마우스를 올리면 말풍선이 뜨고, 떼면 닫힌다", async ({ page }) => {
+    await mockApi(page, { recommend: recommendOk({ audience_notes: NOTES }) });
+    await goToResult(page);
+
+    await tip(page).hover();
+    await expect(source(page)).toBeVisible();
+    expect(await overflowsSideways(page)).toBe(false);
+    // 말풍선이 화면 왼쪽 밖으로 잘리지 않는다 (폰에서는 아이콘이 왼쪽에 가깝다)
+    expect((await source(page).boundingBox())!.x).toBeGreaterThanOrEqual(0);
+
+    await page.mouse.move(0, 0);
+    await expect(source(page)).toBeHidden();
+  });
+
+  test("ⓘ 아이콘을 누르면 말풍선이 뜨고, 바깥을 누르면 닫힌다", async ({ page }) => {
+    await mockApi(page, { recommend: recommendOk({ audience_notes: NOTES }) });
+    await goToResult(page);
+
+    await tip(page).click();
+    await expect(source(page)).toBeVisible();
+
+    await page.getByText(copy.result.reason, { exact: true }).click();
+    await expect(source(page)).toBeHidden();
+  });
+
+  test("키보드로 ⓘ 아이콘에 가면 말풍선이 뜨고, Esc로 닫히고, Enter로 다시 열린다", async ({ page }) => {
+    await mockApi(page, { recommend: recommendOk({ audience_notes: NOTES }) });
+    await goToResult(page);
+
+    // Tab으로 아이콘까지 간다
+    for (let i = 0; i < 40 && !(await tip(page).evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+    await expect(tip(page)).toBeFocused();
+    await expect(source(page)).toBeVisible();
+
+    await page.keyboard.press("Escape");
+    await expect(source(page)).toBeHidden();
+    await expect(tip(page)).toBeFocused(); // 닫혀도 초점은 그대로다
+
+    await page.keyboard.press("Enter");
+    await expect(source(page)).toBeVisible();
+
+    // 다음 칸으로 넘어가면 닫힌다
+    await page.keyboard.press("Tab");
+    await expect(source(page)).toBeHidden();
+  });
 
   test("40자를 꽉 채운 3줄이 와도 가로로 넘치지 않고, 줄이 바뀐 글이 점 아래로 들어가지 않는다", async ({ page }) => {
     const long = ["가", "나", "다"].map((ch) => ch.repeat(40)); // 띄어쓰기 없는 40자: 줄바꿈하기 가장 나쁜 경우

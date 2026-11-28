@@ -346,3 +346,55 @@
     transition: none;
   }
 }
+
+/* ---------- 정보 말풍선 (결과 화면 "먼저 본 사람들" 옆 ⓘ, InfoTip.tsx) ---------- */
+
+/* 바깥 칸(.home-tip)은 보임·숨김만, 안쪽 말풍선(> span)은 나타나는 움직임만 맡는다.
+   - 아이콘 바로 아래에서 자라나듯: 기준점은 말풍선 위쪽 가운데(아이콘 쪽), 0.97배에서 시작한다(0에서 시작하면 허공에서 튀어나온다).
+   - 여러 번 올렸다 뗄 수 있어서 키프레임이 아니라 전환으로 만든다(도중에 방향을 바꿔도 지금 모습에서 이어진다).
+   - 나타날 때 160ms, 사라질 때는 더 빨리 120ms. 작은 말풍선이라 짧게 끝낸다.
+   - 닫힌 뒤에는 아예 숨긴다(visibility). 투명하기만 하면 아래 글을 가려서 눌리거나 긁힌다 */
+.home-tip {
+  visibility: hidden;
+  transition: visibility 0s 120ms;
+}
+.home-tip > span {
+  opacity: 0;
+  transform: scale(0.97);
+  transform-origin: top center;
+  transition:
+    opacity 120ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.home-tip[data-open="true"] {
+  visibility: visible;
+  transition: visibility 0s;
+}
+.home-tip[data-open="true"] > span {
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    opacity 160ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+/* 마우스를 올렸을 때만 잠깐 기다린다. 다른 곳으로 가다가 스친 것은 띄우지 않는다. 눌렀을 때는 기다리지 않는다 */
+.home-tip[data-open="true"][data-how="hover"],
+.home-tip[data-open="true"][data-how="hover"] > span {
+  transition-delay: 120ms;
+}
+/* 키보드로 열고 닫을 때는 움직임 없이 바로. 키보드는 빠르게 여러 번 지나가서, 움직임이 있으면 느리게 느껴진다 */
+.home-tip[data-how="key"],
+.home-tip[data-how="key"] > span,
+.home-tip[data-open="true"][data-how="key"],
+.home-tip[data-open="true"][data-how="key"] > span {
+  transition-duration: 0s;
+  transition-delay: 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* 움직임 줄이기: 커지는 움직임은 빼고 나타남만 남긴다 */
+  .home-tip > span,
+  .home-tip[data-open="true"] > span {
+    transform: none;
+  }
+}

@@ -5,6 +5,7 @@ import { Ban, ChevronDown, ChevronRight, MessageCircle, RefreshCw, Star, ThumbsU
 import type { Provider, RecommendSuccess } from "@/types/api";
 import { copy } from "@/content/copy";
 import FeelCard from "./FeelCard";
+import InfoTip from "./InfoTip";
 import OpinionDialog, { OpinionFields } from "./OpinionDialog";
 import Orb from "./Orb";
 import WatchRow from "./WatchRow";
@@ -179,11 +180,15 @@ export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, co
             </dt>
             <dd className="mt-1 text-ink-muted">{m.overview}</dd>
           </div>
-          {/* 관객 반응: 유튜브 리뷰 댓글을 AI가 미리 요약한 문장. 지어낸 후기처럼 보이지 않게, 값이 없으면 제목과 "AI 요약" 표시까지 그리지 않는다.
+          {/* 관객 반응: 유튜브 리뷰 댓글을 AI가 미리 요약한 문장. 지어낸 후기처럼 보이지 않게, 값이 없으면 제목과 ⓘ 아이콘까지 그리지 않는다.
               보여 주기만 하는 칸이라 GA 이벤트는 없다 */}
           {notes.length > 0 && (
             <div>
-              <dt className="text-xs font-medium text-amber-soft">{copy.result.audienceTitle}</dt>
+              {/* "AI가 요약했다"는 안내는 제목 옆 ⓘ 아이콘의 말풍선에 있다 (v1 시안. 전에는 칸 맨 아래에 작은 글자로 있었다) */}
+              <dt className="flex items-center gap-1.5 text-xs font-medium text-amber-soft">
+                <span>{copy.result.audienceTitle}</span>
+                <InfoTip text={copy.result.audienceSource} />
+              </dt>
               <dd className="mt-1 text-ink-muted">
                 <ul className="flex flex-col gap-1">
                   {notes.map((note, i) => (
@@ -194,7 +199,6 @@ export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, co
                     </li>
                   ))}
                 </ul>
-                <p className="mt-2 text-[11px] leading-normal">{copy.result.audienceSource}</p>
               </dd>
             </div>
           )}

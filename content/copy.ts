@@ -134,9 +134,9 @@ export const copy = {
     reason: "고른 이유",
     overview: "줄거리",
     // 관객 반응 칸 (PRD 1.10.6, 태오님 확정 문구 2026-11-27, 태오님 허락을 받고 민주가 적음).
-    // 유튜브 리뷰 댓글을 AI가 요약한 문장이라, 칸 맨 아래에 작게 "AI 요약"이라고 밝힌다
+    // 유튜브 리뷰 댓글을 AI가 요약한 문장이라, 제목 옆 ⓘ 아이콘의 말풍선으로 밝힌다 (v1 시안, 태오님 허락을 받고 민주가 고침 2026-11-28)
     audienceTitle: "먼저 본 사람들",
-    audienceSource: "AI 요약",
+    audienceSource: "관객 반응을 AI가 요약했어요",
     yearSuffix: "년 개봉",
     retry: "다른 영화 추천", // 같은 감정·방향으로 다시 추천받는다 (GA retry_click)
     opinion: "서비스 의견 남기기", // 누르면 아래 opinion 팝업이 열린다
