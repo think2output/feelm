@@ -3,18 +3,22 @@ import type { ApiError, DirectionId, EmotionId, OttId, RecommendRequest, Recomme
 import { ALWAYS_AVOID, DARK_THEMES, careFor, touchesAny } from "./care";
 import { getAudienceNotes } from "./audienceNotes";
 import { AiError, BudgetError, chatJson } from "./openai";
+import { ragCandidates, ragReady, type RagResult } from "./recommendRag";
 import { myOttFirst, rejectReason } from "./rejectReason";
 import { detailUrls, findMovie, movieInfo, type MovieInfo } from "./tmdb";
 import { pickOne, uniqueById } from "./variety";
 
-// 추천 (임시 로직: 설계 문서 "추천 흐름" 2~4번).
-// 순서: 피할 소재 계산 → AI가 후보 8편(getCandidates) → TMDB로 실제 영화 확인 → 거르기 → 1편.
-// RAG(HANDOFF 2장)로 바꿀 때는 getCandidates만 DB 검색으로 갈아끼운다. 나머지는 그대로 쓴다.
+// 추천 1편 고르기. 후보를 뽑는 방법이 두 가지이고, 뽑은 뒤의 처리는 같다.
+//  - 임시 로직(기본): AI가 기억으로 후보 8편을 떠올린다(getCandidates) → TMDB에서 제목으로 찾아 실제 영화인지 확인
+//  - RAG(환경변수 RECOMMEND_ENGINE=rag): 영화 표에서 찾은 후보를 AI가 읽고 고른다(recommendRag.ts). 영화 id를 이미 알아 제목 검색이 필요 없다
+// 그 뒤는 같다: TMDB로 지금 볼 수 있는 OTT 확인 → 거르기 → 위쪽 몇 편 중 1편 → 고민했던 후보 → 상세 주소·관객 반응.
+// RAG는 검색 단계에서 실패하거나 후보가 모자라면 그 요청만 임시 로직으로 처리한다.
 
 const TOTAL_MS = 15000; // 서버 전체 15초 (설계 문서 "시간 예산")
 const AI_TIMEOUT_MS = 10000; // 설계 문서는 6초지만 11/26 실측 7.5~8.4초라 10초로 정함(동훈 결정, 우현에게 알림). 전체 15초는 그대로
 const RETRY_MIN_LEFT_MS = 7000; // 남은 시간이 이보다 적으면 AI를 다시 부르지 않는다
 const DETAIL_RESERVE_MS = 1500; // 후보 확인을 이만큼 일찍 끊어, 고른 영화의 상세 주소(위키데이터)를 조회할 시간을 남긴다
+const TMDB_CHECK_RESERVE_MS = 1000; // RAG에서 넘어온 요청이 AI 뒤에 후보를 TMDB에서 확인할 최소 시간
 const CANDIDATES = 8;
 const REJECTS = 4; // 고르는 과정 연출에서 빠지는 후보 수 (화면 Picking의 자리 4칸)
 // 결과 화면 "고민했던 후보"도 이 값(같은 후보)을 그대로 쓴다. 늘려도 화면은 4편까지만, 줄이면 연출·결과 칸이 같이 준다(민주 요청 3)
@@ -42,7 +46,8 @@ const OTT_NAME: Record<OttId, string> = {
   netflix: "넷플릭스", tving: "티빙", coupang: "쿠팡플레이", disney: "디즈니+", wavve: "웨이브", watcha: "왓챠",
 };
 
-type Candidate = { title: string; original_title: string; year: number; pick_reason: string; skip_reason: string };
+// id는 RAG 후보에만 있다(영화 표의 TMDB id). 임시 로직 후보는 제목으로 TMDB에서 찾아야 한다
+type Candidate = { id?: number; title: string; original_title: string; year: number; pick_reason: string; skip_reason: string };
 type AiOut = { message?: unknown; candidates?: unknown };
 
 function systemPrompt(avoidThemes: string[]) {
@@ -59,11 +64,14 @@ message: 사용자에게 건네는 말 한두 문장. 해요체. 영화 제목�
 
 function parse(raw: AiOut): { message: string; candidates: Candidate[] } | null {
   if (typeof raw.message !== "string" || !Array.isArray(raw.candidates)) return null;
-  const candidates = raw.candidates.filter(
-    (c): c is Candidate =>
-      typeof c?.title === "string" && typeof c?.original_title === "string" && Number.isInteger(c?.year) &&
-      typeof c?.pick_reason === "string" && typeof c?.skip_reason === "string",
-  );
+  const candidates = raw.candidates
+    .filter(
+      (c): c is Candidate =>
+        typeof c?.title === "string" && typeof c?.original_title === "string" && Number.isInteger(c?.year) &&
+        typeof c?.pick_reason === "string" && typeof c?.skip_reason === "string",
+    )
+    // 약속한 칸만 옮긴다. AI가 id 같은 칸을 덧붙여도 따라 들어오지 않게(id가 있으면 영화 표에서 온 후보로 다뤄 확인을 건너뛴다)
+    .map(({ title, original_title, year, pick_reason, skip_reason }) => ({ title, original_title, year, pick_reason, skip_reason }));
   return candidates.length ? { message: raw.message, candidates } : null;
 }
 
@@ -76,7 +84,9 @@ function within<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
  * AI에게 후보를 받는다. 형식이 틀리면 남은 시간 안에서 1번만 다시 묻는다.
  * 실패하면 이유를 돌려준다: 시간 초과면 timeout, 형식 오류면 ai_invalid (화면·GA가 구분한다)
  */
-async function getCandidates(req: RecommendRequest, avoidThemes: string[], deadline: number) {
+// reserveMs: 이 호출 뒤의 일(TMDB 확인·상세 주소)에 남겨 둘 시간. RAG에서 늦게 넘어온 요청은 남은 시간을 AI가 다 쓰면
+// 영화를 확인할 시간이 없어 후보를 전부 버리게 된다. 그럴 바에는 일찍 timeout으로 답해 화면이 다시 시도하게 한다.
+async function getCandidates(req: RecommendRequest, avoidThemes: string[], deadline: number, reserveMs = 0) {
   // 고른 OTT를 AI에게 알려 준다. 모르고 고르면 후보 8편이 모두 다른 OTT 영화라 넓혀지는 경우가 생겼다(QA 상-1).
   const ott = req.my_ott.length ? `\n사용자가 구독한 OTT: ${req.my_ott.map((o) => OTT_NAME[o]).join(", ")} (한국에서 이 OTT로 볼 수 있는 영화를 우선 고른다)` : "";
   // 이 브라우저에서 최근 추천한 영화는 AI에게 미리 알려 빼게 한다. 그래도 내면 아래 pickMovie에서 ID로 한 번 더 거른다.
@@ -86,8 +96,12 @@ async function getCandidates(req: RecommendRequest, avoidThemes: string[], deadl
   const user = `사용자 문장: ${req.text}\n감정: ${req.emotion}\n원하는 것: ${DIRECTION_ASK[req.direction]}${ott}${seen}${disliked}`;
   let failure: ApiError = "ai_invalid";
   for (let attempt = 0; attempt < 2; attempt++) {
-    const left = deadline - Date.now();
+    const left = deadline - Date.now() - reserveMs;
     if (attempt > 0 && left < RETRY_MIN_LEFT_MS) break;
+    if (left <= 0) {
+      failure = "timeout";
+      break;
+    }
     try {
       // 다시 묻는 호출도 남은 시간보다 오래 기다리지 않는다
       const raw = await chatJson<AiOut>(systemPrompt(avoidThemes), user, 1500, Math.min(AI_TIMEOUT_MS, left), CANDIDATE_EFFORT);
@@ -111,12 +125,31 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
   const care = careFor(req.text);
   const avoid = [...ALWAYS_AVOID, ...(TENDER.includes(req.emotion) && req.direction !== "cry" ? DARK_THEMES : []), ...care.keywords];
 
+  // RAG가 켜져 있으면 먼저 영화 표에서 후보를 찾는다. 고르기 AI까지 가서 실패하면 오류로 끝내고(임시 로직을 돌릴 시간이 없다),
+  // 그 전 단계에서 실패하거나 후보가 모자라면(fallback) 아래 임시 로직으로 넘어간다.
+  let rag: RagResult | null = null;
+  if (ragReady()) {
+    try {
+      rag = await ragCandidates(req, DIRECTION_ASK[req.direction], startedAt, deadline);
+    } catch (e) {
+      // 예상하지 못한 오류(영화 표가 약속과 다른 모양을 주는 등)로 추천이 멈추면 안 된다. 오류 종류만 남기고 임시 로직으로 넘어간다
+      rag = { kind: "fallback", reason: `unexpected:${e instanceof Error ? e.name : "unknown"}` };
+    }
+  }
+  if (rag?.kind === "error") return { ok: false, error: rag.error };
+  if (rag?.kind === "fallback") console.warn("rag fallback:", rag.reason); // reason은 "search"·"pool:8" 같은 종류 이름뿐이다(사용자 문장 없음)
+
   let ai: Awaited<ReturnType<typeof getCandidates>>;
-  try {
-    ai = await getCandidates(req, care.themes, deadline);
-  } catch (e) {
-    if (e instanceof BudgetError) return { ok: false, error: "budget_exhausted" };
-    throw e;
+  if (rag?.kind === "ok") {
+    ai = { ok: true, message: rag.message, candidates: rag.candidates };
+  } else {
+    try {
+      // RAG를 거쳐 온 요청은 이미 시간을 썼으므로, 뒤의 영화 확인 몫을 미리 떼어 둔다
+      ai = await getCandidates(req, care.themes, deadline, rag ? DETAIL_RESERVE_MS + TMDB_CHECK_RESERVE_MS : 0);
+    } catch (e) {
+      if (e instanceof BudgetError) return { ok: false, error: "budget_exhausted" };
+      throw e;
+    }
   }
   if (!ai.ok) return { ok: false, error: ai.error };
 
@@ -133,10 +166,13 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
       ai.candidates.slice(0, CANDIDATES).map((c) =>
         within(
           (async (): Promise<Checked | null> => {
-            const id = await findMovie(c.title, c.original_title, c.year);
+            const id = c.id ?? (await findMovie(c.title, c.original_title, c.year));
             const info = id ? await movieInfo(id) : null;
             if (info && dislikedIds.has(info.id)) excluded.add(info.id);
-            return info && !seenIds.has(info.id) && !dislikedIds.has(info.id) && !touchesAny(info.keywords, avoid) ? { c, info } : null;
+            // RAG 후보(c.id 있음)는 영화 표의 소재 칸으로 이미 걸렀으므로 TMDB 키워드로 다시 거르지 않는다.
+            // 다시 거르면 성폭력·아동학대처럼 사람이 다시 판정해 둔 결과가 키워드 때문에 뒤집힌다.
+            const safe = c.id !== undefined || !touchesAny(info?.keywords ?? [], avoid);
+            return info && !seenIds.has(info.id) && !dislikedIds.has(info.id) && safe ? { c, info } : null;
           })(),
           checkBudget,
           null,
@@ -145,7 +181,8 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
     )
   ).filter((x): x is Checked => x !== null);
   // 지금 센다: 시간 초과로 버린 후보도 뒤늦게 끝나면 excluded에 더해지므로, 응답 직전에 읽으면 수가 부풀려진다
-  const excludedCount = excluded.size;
+  // RAG는 싫어요한 영화를 검색 단계에서 미리 빼므로 여기까지 오지 않는다. 그때 뺀 수를 쓴다
+  const excludedCount = rag?.kind === "ok" ? rag.excludedCount : excluded.size;
   // 제목이 달라도 같은 TMDB 영화면 하나만 남긴다(연출·고민했던 후보에 같은 영화가 겹치지 않게)
   const unique = uniqueById(checked, (m) => m.info.id);
   if (Date.now() > deadline) return { ok: false, error: "timeout" };
