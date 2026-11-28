@@ -59,19 +59,27 @@ export type PickInput = {
 export type Ranked = { index: number; pick_reason: string; skip_reason: string };
 
 // 후보는 코드가 이미 안전하게 걸러 둔 것이라 "이런 영화는 빼라"는 말을 넣지 않는다. 지시가 길면 실수가 는다.
+// "글에 있는 내용만"을 넣은 이유: AI는 제목·연도와 프로필 글만 받는데, "상영 시간이 길게 느껴질 수 있어요"처럼 모르는 사실을 지어내거나
+// "유쾌한 소동을 즐기고 싶어요"처럼 영화가 아니라 사용자 마음을 탈락 이유로 쓴 경우가 있었다(11/29 실제 요청).
 // 추천 이유와 탈락 이유를 둘 다 받는 까닭: 뒤에서 OTT를 다시 확인한 뒤 위쪽 3편 중 하나를 고르고 나머지를 "고민했던 후보"로 보여 주므로,
 // 어느 영화가 추천작이 될지 이 시점에는 모른다(pickMovie.ts).
 const PICK_SYSTEM = `너는 지금 기분에 맞는 영화를 골라 주는 큐레이터다. 반드시 JSON 하나로만 답한다.
 아래 후보 목록의 영화만 고를 수 있다. 번호로 답한다. 목록에 없는 영화는 고르지 않는다.
 사용자의 감정과 원하는 것에 어울리는 순서대로 정확히 ${RANKED}편을 고른다.
-각 영화: n(후보 번호), pick_reason(이 영화를 추천하는 이유, 사용자 기분 기준 해요체 한 문장),
-skip_reason(이번엔 고르지 않을 때 이유. 해요체 한 문장, 40자 이내, 영화 제목은 넣지 않는다. 화면에 "〈제목〉 이유"로 붙어 보인다).
+각 영화: n(후보 번호), title(그 번호의 영화 제목을 목록 그대로), pick_reason(이 영화를 추천하는 이유, 사용자 기분 기준 해요체 한 문장),
+skip_reason(이 영화가 지금 기분에 덜 맞는 점. 그 영화가 어떤 영화인지를 쓴다. 해요체 한 문장, 40자 이내, 영화 제목은 넣지 않는다. 화면에 "〈제목〉 이유"로 붙어 보인다).
+두 이유 모두 후보 목록에 주어진 글에 있는 내용만 쓴다. 글에 없는 사실(상영 시간, 수위, 배우, 평점, 수상 등)은 쓰지 않는다.
 message: 사용자에게 건네는 말 한두 문장. 해요체. 영화 제목은 넣지 않는다.
 사용자가 겪은 일을 그대로 되풀이해 쓰지 않는다.
-형식: {"message": "...", "ranked": [{"n": 1, "pick_reason": "", "skip_reason": ""}]}`;
+이유는 반드시 그 번호의 영화 글만 보고 쓴다. 다른 번호 영화의 내용과 섞지 않는다.
+형식: {"message": "...", "ranked": [{"n": 1, "title": "", "pick_reason": "", "skip_reason": ""}]}`;
 
 // 후보 12편의 글을 읽고 5편을 고르는 데 추론까지 하면 시간이 모자란다(임시 로직과 같은 설정을 쓴다)
 const PICK_EFFORT = process.env.OPENAI_CANDIDATE_EFFORT ?? "none";
+
+// 제목 비교용: 끝에 붙은 "(연도)"와 띄어쓰기·문장부호·대소문자를 무시한다.
+// 후보 목록을 "제목 (연도)"로 보여 주기 때문에 AI가 연도까지 따라 적는다(11/29: 이걸 못 알아봐 추천이 전부 실패했다).
+const titleKey = (t: string) => t.replace(/\s*\(\d{4}\)\s*$/, "").toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
 
 /**
  * 후보의 프로필 글을 AI가 읽고 순위와 이유를 정한다.
@@ -88,8 +96,16 @@ export async function pickRanked(input: PickInput, timeoutMs: number): Promise<{
   if (typeof raw.message !== "string" || !Array.isArray(raw.ranked)) throw new AiError("invalid");
   const seen = new Set<number>();
   const ranked: Ranked[] = [];
-  for (const r of raw.ranked as { n?: unknown; pick_reason?: unknown; skip_reason?: unknown }[]) {
-    const n = typeof r?.n === "string" ? Number(r.n) : r?.n; // "3"처럼 글자로 답하기도 한다
+  for (const r of raw.ranked as { n?: unknown; title?: unknown; pick_reason?: unknown; skip_reason?: unknown }[]) {
+    let n = typeof r?.n === "string" ? Number(r.n) : r?.n; // "3"처럼 글자로 답하기도 한다
+    // 제목도 함께 적게 해서 번호와 맞는지 확인한다. AI가 번호를 헷갈려 다른 영화의 이유를 붙인 일이 있었다(11/29 실제 요청).
+    // 이유 문장은 방금 적은 제목의 영화를 따라가므로, 둘이 다르면 제목 쪽을 믿는다. 목록에 없는 제목이면 그 줄을 버린다.
+    if (typeof r?.title === "string" && r.title.trim()) {
+      const want = titleKey(r.title);
+      const at = input.movies.findIndex((m) => titleKey(m.title) === want);
+      if (at < 0) continue;
+      n = at + 1;
+    }
     if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > input.movies.length || seen.has(n)) continue;
     if (typeof r.pick_reason !== "string" || typeof r.skip_reason !== "string") continue;
     seen.add(n);
