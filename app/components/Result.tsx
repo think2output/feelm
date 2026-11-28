@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from
 import { Ban, ChevronDown, ChevronRight, MessageCircle, RefreshCw, Star, ThumbsUp } from "lucide-react";
 import type { Provider, RecommendSuccess } from "@/types/api";
 import { copy } from "@/content/copy";
+import { tmdbImage } from "@/lib/client/tmdb";
 import FeelCard from "./FeelCard";
 import OpinionDialog, { OpinionFields } from "./OpinionDialog";
 import Orb from "./Orb";
@@ -112,7 +113,8 @@ export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, co
     // 그러지 않으면 의견 칸이 펼쳐질 때 카드 행이 같이 늘어나 왼쪽의 "볼 수 있는 곳"이 아래로 밀린다
     <div className="flex flex-col pb-6 lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr] lg:items-start lg:gap-x-8 lg:px-4">
       {/* 말 걸기 (AI가 쓴 문장). 작은 오브가 말하는 것처럼 왼쪽에 둔다 */}
-      <div className="home-rise flex items-start gap-3 px-4 pt-2 lg:col-span-2 lg:px-0">
+      {/* 카드 뒤의 빛 번짐(home-ambient)이 위로 퍼져도 글이 그 아래에 깔리지 않게 한 층 위에 둔다 */}
+      <div className="home-rise relative z-1 flex items-start gap-3 px-4 pt-2 lg:col-span-2 lg:px-0">
         {/* 지난 답변 옆의 오브는 멈춰 있다 (v1 시안). 계속 돌면 글을 읽는 눈을 끌어간다 */}
         <span className="mt-1 shrink-0">
           <Orb size={32} state="still" />
@@ -120,38 +122,45 @@ export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, co
         <p className="font-serif text-lg leading-7">{result.message}</p>
       </div>
 
+      {/* 카드는 떠오르지 않는다: 고르는 과정에서 확정된 카드가 이 자리로 옮겨 와서 그대로 이어진다 */}
       <div className="mt-4 flex flex-col items-center px-4 lg:col-start-1 lg:px-0">
-        <FeelCard
-          title={m.title}
-          posterPath={m.poster_path}
-          adultOnly={m.adult_only}
-          className="home-chosen [view-transition-name:home-pick]"
-          meta={
-            <p className="flex items-center gap-x-1.5 text-xs leading-5 text-ink">
-              {showRating && (
-                <>
-                  <Star size={13} aria-hidden className="shrink-0 text-amber" fill="currentColor" />
-                  <span className="font-semibold">{m.rating!.toFixed(1)}</span>
-                  <span className="shrink-0 text-white/75">
-                    {copy.result.ratingSource} {formatVotes(m.vote_count)} {copy.result.votesUnit}
-                  </span>
-                  {(m.runtime !== null || m.genres.length > 0) && dot}
-                </>
-              )}
-              {m.runtime !== null && (
-                <>
-                  <span className="shrink-0">
-                    {m.runtime}
-                    {copy.result.runtimeUnit}
-                  </span>
-                  {m.genres.length > 0 && dot}
-                </>
-              )}
-              {/* 한 줄에 들어가는 만큼만: 장르는 대표 하나 */}
-              {m.genres.length > 0 && <span className="truncate">{m.genres[0]}</span>}
-            </p>
-          }
-        />
+        {/* 앰비언트 글로우 (v1 시안): 포스터를 흐리게 번지게 해서 카드 뒤에 깐다. 영화마다 빛 색이 달라지고, 카드가 자리를 잡은 뒤에 천천히 켜져서 숨 쉬듯 움직인다.
+            카드 밖의 형제 요소라서, 고르는 과정에서 카드가 옮겨 오는 움직임(home-pick)에는 섞이지 않는다.
+            카드와 같은 포스터 주소(w500)를 써서 이미지를 한 번 더 받지 않는다. 영화가 바뀌면(key) 처음부터 다시 켜진다 */}
+        <div className="relative">
+          {m.poster_path && <span key={m.id} aria-hidden data-testid="ambient" className="home-ambient" style={{ backgroundImage: `url(${tmdbImage(m.poster_path, "w500")})` }} />}
+          <FeelCard
+            title={m.title}
+            posterPath={m.poster_path}
+            adultOnly={m.adult_only}
+            className="home-chosen-line [view-transition-name:home-pick]"
+            meta={
+              <p className="flex items-center gap-x-1.5 text-xs leading-5 text-ink">
+                {showRating && (
+                  <>
+                    <Star size={13} aria-hidden className="shrink-0 text-amber" fill="currentColor" />
+                    <span className="font-semibold">{m.rating!.toFixed(1)}</span>
+                    <span className="shrink-0 text-white/75">
+                      {copy.result.ratingSource} {formatVotes(m.vote_count)} {copy.result.votesUnit}
+                    </span>
+                    {(m.runtime !== null || m.genres.length > 0) && dot}
+                  </>
+                )}
+                {m.runtime !== null && (
+                  <>
+                    <span className="shrink-0">
+                      {m.runtime}
+                      {copy.result.runtimeUnit}
+                    </span>
+                    {m.genres.length > 0 && dot}
+                  </>
+                )}
+                {/* 한 줄에 들어가는 만큼만: 장르는 대표 하나 */}
+                {m.genres.length > 0 && <span className="truncate">{m.genres[0]}</span>}
+              </p>
+            }
+          />
+        </div>
       </div>
 
       <div className="home-rise mt-5 lg:col-start-1" style={delay(0.2)}>
