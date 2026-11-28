@@ -21,13 +21,14 @@ import "./home.css";
 // emotionPick: 감정을 못 읽었을 때 사용자가 직접 고른다 (그다음 direction으로 이어진다)
 // finding: 다시 추천받기로 추천만 다시 기다릴 때
 // crisis: 힘든 마음이 느껴지는 글이면 영화보다 상담 안내가 먼저 나온다 / error: 오류
-type Phase = "input" | "reading" | "emotionPick" | "direction" | "finding" | "picking" | "crisis" | "error" | "result";
+// noMore: "다른 영화 추천"을 거듭 눌러 이 감정·방향으로 보여 줄 영화가 더 없을 때의 안내 (11/27 태오 시안)
+type Phase = "input" | "reading" | "emotionPick" | "direction" | "finding" | "picking" | "crisis" | "error" | "noMore" | "result";
 type Sent = { text: string; chipId?: string };
 // 서버가 읽은 감정. guess = AI가 문장에서 짐작한 방향(칩을 미리 강조), keywords = 문장 속 감정 단어(밑줄)
 type Read = { emotion: EmotionId; guess: DirectionId | null; keywords: string[] };
 type Choice = { emotion: EmotionId; direction: DirectionId };
-// 오류 화면의 "다시 시도"가 어느 단계를 다시 할지 기억한다
-type Step = { kind: "emotion"; skipCrisisCheck?: boolean } | { kind: "recommend"; choice: Choice; emotionWaitMs: number };
+// 오류 화면의 "다시 시도"가 어느 단계를 다시 할지 기억한다. again = "다른 영화 추천"으로 보낸 요청인지
+type Step = { kind: "emotion"; skipCrisisCheck?: boolean } | { kind: "recommend"; choice: Choice; emotionWaitMs: number; again?: boolean };
 
 const INPUT_MAX = 300; // 서버도 같은 값으로 거절한다 (invalid_input)
 // 하-1(QA 11/27 "300자를 넘기면 안내 없이 잘려요"): 이만큼 남았을 때부터 입력창 아래에 글자 수를 보여 준다 (v1 시안 값)
@@ -230,14 +231,15 @@ export default function HomeShell() {
 
   // ② 추천. 감정과 방향을 붙여 보낸다. 응답이 오면 고르는 과정을 보여 주고, 결과 화면은 연출이 끝나면 나온다 (showResult)
   // quiet: 방향 화면에서 고른 직후면 화면을 그대로 두고 기다린다(고른 칩만 강조). 다시 추천받기·다시 시도면 "찾는 중" 화면으로 간다
+  // again: "다른 영화 추천"으로 보낸 요청. 서버가 더 고를 영화가 없다고 하면 오류 화면이 아니라 "다 보여 드렸어요" 안내로 간다
   const recommend = useCallback(
-    async (choice: Choice, opts: { quiet: boolean; emotionWaitMs: number }) => {
+    async (choice: Choice, opts: { quiet: boolean; emotionWaitMs: number; again?: boolean }) => {
       if (inFlight.current || !lastSent.current) return;
       inFlight.current = true;
       const id = ++seq.current;
       const sent = lastSent.current;
       lastChoice.current = choice;
-      lastStep.current = { kind: "recommend", choice, emotionWaitMs: opts.emotionWaitMs };
+      lastStep.current = { kind: "recommend", choice, emotionWaitMs: opts.emotionWaitMs, again: opts.again };
       setSlow(false);
       if (opts.quiet) setPending(choice.direction);
       else
@@ -269,6 +271,18 @@ export default function HomeShell() {
         const waitMs = Math.round(performance.now() - startedAt);
         if (id !== seq.current) return;
 
+        // 다른 영화 추천을 눌렀는데 고를 영화가 없다는 답이 오면: 처음으로 돌려보내지 않고 "다 보여 드렸어요" 안내를 띄운다.
+        // 직전 결과(result)는 그대로 들고 있어서 "방금 영화 다시 보기"로 돌아갈 수 있다.
+        // 서버에는 아직 "다 보여 줬다"는 신호가 따로 없어서, 지금은 no_provider(고를 영화가 없음)를 그 신호로 쓴다 (동훈 님께 확인 중, 11/28).
+        // GA에는 지금처럼 recommend_error로 남긴다: 요청 하나에 성공 또는 오류 하나가 짝이 되게
+        if (!res.ok && opts.again && res.error === "no_provider") {
+          track("recommend_error", { error_type: res.error });
+          swap(() => {
+            setPending(null);
+            setPhase("noMore");
+          });
+          return;
+        }
         if (!res.ok) return fail(res.error);
 
         if (!opts.quiet && waitMs < MIN_FINDING_MS) {
@@ -410,7 +424,7 @@ export default function HomeShell() {
     if (inFlight.current) return;
     // 추천만 다시 시도할 때도 요청 한 번으로 센다. 시도마다 recommend_request 하나에 recommend_success 또는 recommend_error 하나가 짝이 되게
     track("recommend_request", { input_type: lastSent.current.chipId ? "chip" : "text" });
-    void recommend(step.choice, { quiet: false, emotionWaitMs: step.emotionWaitMs });
+    void recommend(step.choice, { quiet: false, emotionWaitMs: step.emotionWaitMs, again: step.again });
   };
 
   // 위기 안내의 "영화 추천 계속 볼게요": 같은 문장으로 위기 확인만 건너뛰고 감정 읽기부터 다시 한다
@@ -426,8 +440,12 @@ export default function HomeShell() {
     // 추천을 한 번 더 요청하는 것이므로 recommend_request도 보낸다. 빠지면 recommend_success가 요청보다 많아져
     // 추천 성공률(recommend_success ÷ recommend_request)이 100%를 넘는다
     track("recommend_request", { input_type: lastSent.current.chipId ? "chip" : "text" });
-    void recommend(lastChoice.current, { quiet: false, emotionWaitMs: 0 });
+    void recommend(lastChoice.current, { quiet: false, emotionWaitMs: 0, again: true });
   };
+
+  // "다 보여 드렸어요" 안내의 "방금 영화 다시 보기": 직전 결과 화면으로 돌아간다.
+  // 이미 본 화면이라 GA 이벤트는 다시 보내지 않고, 추천 회차도 올리지 않는다 (뒤로 가기와 같은 규칙)
+  const backToResult = () => swap(() => setPhase("result"));
 
   // 감정을 못 읽어서 사용자가 직접 골랐을 때. AI 짐작과 감정 단어는 없다
   const pickEmotion = (emotion: EmotionId) => {
@@ -805,6 +823,24 @@ export default function HomeShell() {
                 )}
                 <button type="button" onClick={reset} className={`${chip} w-full justify-center`}>
                   {copy.error.back}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 다른 영화 추천을 거듭 눌러 보여 줄 영화가 없을 때 (11/27 태오 시안): 오류 안내와 같은 자리, 같은 모양.
+              오류가 아니라서 role은 status이고, "다시 시도"는 없다. 본 영화를 다시 꺼내지 않는다 */}
+          {phase === "noMore" && result && (
+            <div className="flex flex-1 flex-col items-center px-6 pb-6 text-center">
+              <h1 role="status" className="home-rise mt-6 whitespace-pre-line font-serif text-xl leading-8">
+                {copy.noMore.message}
+              </h1>
+              <div className="home-rise mt-auto flex w-full flex-col gap-2 lg:mt-10" style={delay(0.08)}>
+                <button type="button" onClick={reset} className="home-press flex min-h-14 w-full cursor-pointer items-center justify-center rounded-full bg-amber text-base font-semibold text-black hover:bg-amber-soft">
+                  {copy.noMore.fresh}
+                </button>
+                <button type="button" onClick={backToResult} className={`${chip} w-full justify-center`}>
+                  {copy.noMore.back}
                 </button>
               </div>
             </div>
