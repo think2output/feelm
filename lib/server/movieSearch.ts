@@ -82,6 +82,15 @@ export async function searchMovies(
   }));
 }
 
+/**
+ * 한줄평(audience_notes)이 하나라도 있는 영화 id. 시연 스위치(RECOMMEND_DEMO_NOTES_ONLY)를 켰을 때만 부른다.
+ * match_movies(원격에 적용된 DB 함수)를 고치지 않으려고 따로 묻는다. 검색과 동시에 불러 시간을 늘리지 않는다
+ */
+export async function fetchNoteIds(timeoutMs: number): Promise<Set<number>> {
+  const rows = await request("/rest/v1/movies?select=tmdb_id&audience_notes=neq.%7B%7D", timeoutMs);
+  return new Set((rows as { tmdb_id: number }[]).map((r) => r.tmdb_id));
+}
+
 /** 영화 id 목록의 프로필 글. 표에 없는 id는 결과에 없다 */
 export async function fetchProfiles(ids: number[], timeoutMs: number): Promise<Map<number, Profile>> {
   const rows = await request(`/rest/v1/movies?tmdb_id=in.(${ids.join(",")})&select=tmdb_id,situation,character_feel,after_feel`, timeoutMs);

@@ -4,7 +4,7 @@ import { CARES } from "./care";
 import { EmbedError, embedReady, embedTexts } from "./embed";
 import { detectCares, filterMovies, filtersByOtt, type Dropped } from "./movieFilter";
 import { sampleCandidates, scoreMovies, strongCount, weightsFor, type ScoreMode, type Scored } from "./movieScore";
-import { SearchError, fetchProfiles, searchMovies, searchReady, type MovieRow, type Profile } from "./movieSearch";
+import { SearchError, fetchNoteIds, fetchProfiles, searchMovies, searchReady, type MovieRow, type Profile } from "./movieSearch";
 import { AiError, BudgetError } from "./openai";
 import { pickRanked, splitText, type Ranked, type Split } from "./ragAi";
 import { MIN_FEEL_SIM, MIN_POOL, NEAR_SITUATION_MAX, SAMPLE_POOL, SEARCH_BUDGET_MS } from "./ragConstants";
@@ -35,6 +35,11 @@ export type RagResult =
 
 /** 환경변수로 켰고(기본은 꺼짐) 임베딩·DB 키가 모두 있을 때만 RAG를 쓴다 */
 export const ragReady = () => process.env.RECOMMEND_ENGINE === "rag" && embedReady() && searchReady();
+
+// 시연 스위치(11/29 동훈): 시연하는 동안만 켜서 결과 화면에 한줄평이 꼭 보이게 한다. 한줄평이 있는 영화(약 560편)만 후보로 쓴다.
+// 이때는 "후보 부족이면 임시 로직" 규칙을 풀어 준다. 임시 로직은 AI 기억으로 골라 한줄평 없는 영화가 나올 수 있어서다.
+// 안전 거르기(소재·성인물 등)는 그대로 한다. 평소에는 끈다: 고를 수 있는 영화가 절반으로 줄어 추천이 덜 맞을 수 있다.
+export const demoNotesOnly = () => process.env.RECOMMEND_DEMO_NOTES_ONLY === "1";
 
 const SPLIT_TIMEOUT_MS = 2500; // 나누기는 보통 1~2초. 더 늦으면 원문으로 계속해 검색에 쓸 시간을 남긴다
 const AFTER_PICK_RESERVE_MS = 3000; // 고르기 뒤에 TMDB 확인·상세 주소 조회가 남아 있어 그 몫을 떼어 둔다
@@ -99,10 +104,15 @@ export async function ragCandidates(
   t = Date.now();
   let rows: MovieRow[];
   try {
-    rows = await searchMovies(
-      { feel: feelVec, situation: mode === "seed" ? SEED_VECS[cares.cares[0]] : mode === "experience" ? experienceVec : null, direction: DIRECTION_VECS[req.direction], near: experienceVec },
-      left(),
-    );
+    const [all, noteIds] = await Promise.all([
+      searchMovies(
+        { feel: feelVec, situation: mode === "seed" ? SEED_VECS[cares.cares[0]] : mode === "experience" ? experienceVec : null, direction: DIRECTION_VECS[req.direction], near: experienceVec },
+        left(),
+      ),
+      demoNotesOnly() ? fetchNoteIds(left()) : Promise.resolve(null),
+    ]);
+    rows = noteIds ? all.filter((m) => noteIds.has(m.tmdb_id)) : all;
+    if (noteIds) trace.demo_notes_only = true;
   } catch (e) {
     if (e instanceof SearchError) return finish({ kind: "fallback", reason: "search" });
     throw e;
@@ -142,7 +152,7 @@ export async function ragCandidates(
   });
 
   // 후보 부족: 내 OTT 안에서 방향에 맞는 영화가 모자라면 영화 표 안에서 넓히지 않고 임시 로직에 맡긴다(11/28 결정)
-  if (filtersByOtt(req.my_ott) ? strong < MIN_POOL : pool.length === 0) return finish({ kind: "fallback", reason: `pool:${filtersByOtt(req.my_ott) ? strong : 0}` });
+  if (filtersByOtt(req.my_ott) && !demoNotesOnly() ? strong < MIN_POOL : pool.length === 0) return finish({ kind: "fallback", reason: `pool:${filtersByOtt(req.my_ott) ? strong : 0}` });
   if (MIN_FEEL_SIM !== null && (feelSimMax ?? 0) < MIN_FEEL_SIM) return finish({ kind: "fallback", reason: "low_sim" });
 
   const scored = scoreMovies(pool, req.direction, mode);
