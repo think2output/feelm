@@ -206,7 +206,9 @@ export async function ragCandidates(
     return { id: row.tmdb_id, title: row.title, original_title: row.title, year: row.year ?? 0, pick_reason: r.pick_reason, skip_reason: r.skip_reason };
   });
   trace.excluded_count = excludedCount;
-  trace.picked = candidates.map((c) => ({ title: c.title, pick_reason: c.pick_reason, skip_reason: c.skip_reason }));
+  // skip_replaced: 검사에 걸려 기본 문구로 바꾼 탈락 이유의 원래 문장. 많이 걸리면 처리 방법을 다시 정하려고 남긴다
+  trace.picked = candidates.map((c, i) => ({ title: c.title, pick_reason: c.pick_reason, skip_reason: c.skip_reason, skip_replaced: picked.ranked[i].skip_replaced }));
+  trace.skip_replaced_count = picked.ranked.filter((r) => r.skip_replaced !== null).length;
   return finish({ kind: "ok", message: picked.message, candidates, excludedCount });
 }
 
