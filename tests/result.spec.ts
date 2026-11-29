@@ -28,6 +28,20 @@ test.describe("결과 화면의 빈 값 처리", () => {
     await expect(card(page)).not.toContainText(copy.result.ratingSource);
   });
 
+  // 앰비언트 글로우 (v1 시안): 포스터를 흐리게 번지게 해서 카드 뒤에 깐다. 꾸밈이라 화면 읽기 프로그램에는 읽히지 않는다
+  test("카드 뒤에 포스터 색의 빛 번짐이 깔리고, 가로로 넘치지 않는다", async ({ page }) => {
+    await mockApi(page);
+    await goToResult(page);
+    const glow = page.getByTestId("ambient");
+    await expect(glow).toHaveCSS("background-image", /\/w500\/poster\.jpg/);
+    await expect(glow).toHaveAttribute("aria-hidden", "true");
+    await expect(glow).toHaveCSS("pointer-events", "none"); // 빛이 번진 자리의 버튼·글을 가로막지 않는다
+    // 카드와 같은 자리·같은 크기에서 번진다 (번지기 전 크기)
+    const size = await glow.evaluate((el) => [(el as HTMLElement).offsetWidth, (el as HTMLElement).offsetHeight]);
+    expect(size).toEqual([240, 336]);
+    expect(await overflowsSideways(page)).toBe(false);
+  });
+
   test("상영시간·장르가 없어도 화면이 깨지지 않는다", async ({ page }) => {
     await mockApi(page, { recommend: recommendOk({ runtime: null, genres: [], rating: null, vote_count: 0 }) });
     await goToResult(page);
