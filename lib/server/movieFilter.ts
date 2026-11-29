@@ -91,6 +91,12 @@ function themeReason(m: MovieRow, ctx: FilterCtx): string | null {
     if (!lv[t] && m.sensitive_themes.includes(t)) return `${t}(보조 태그)`;
   }
   if (cares.includes(VIOLENCE_CARE) && lv["폭력"] === "central") return "폭력 중심(학대 상황)";
+  // 마음이 약한 감정(TENDER)이면 학대가 이야기의 중심인 영화를 뺀다(11/29 동훈 결정, C안). "실컷 울기"를 골라도 뺀다.
+  // 가린 비교에서 지치고 외로운 사람에게 남편의 폭행이 중심인 〈빈집〉이 4번 추천됐다.
+  // 처음엔 지침·슬픔에서 폭력·학대 중심을 모두 뺐으나(영화 표의 31%), 액션과 〈신데렐라〉 같은 위로 영화까지 빠지고
+  // 외로움의 〈빈집〉은 못 막았다. 그래서 폭력은 두고 학대 중심(34편)만 빼고, 나머지는 고르기 AI가 글을 읽고 거른다(ragAi.ts).
+  // 근본 해결은 영화 데이터에 "수위" 칸을 두는 것(태그가 〈빈집〉과 〈신데렐라〉를 같은 "학대 중심"으로 표시한다).
+  if (tender && lv["학대"] === "central") return "학대 중심(약한 감정)";
 
   const keywords = [...(dark ? DARK_THEMES : []), ...cares.flatMap((i) => CARES[i].keywords)].filter((k) => !SEX_CHILD_KEYWORD.test(k));
   // 영화 쪽 키워드에서도 그 낱말들을 빼고 본다: 규칙의 "abuse"가 영화의 "child abuse"에 걸리기 때문이다

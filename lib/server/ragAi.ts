@@ -1,7 +1,7 @@
 import "server-only";
 import type { EmotionId } from "@/types/api";
 import { AiError, chatJson } from "./openai";
-import { RANKED } from "./ragConstants";
+import { RANKED, TENDER } from "./ragConstants";
 
 // 추천 RAG가 AI를 부르는 곳은 두 군데뿐이다.
 //  1) splitText : 사용자 문장을 "감정 문장"과 "경험 문장"으로 나눈다 (검색 전)
@@ -102,7 +102,8 @@ function trimRepeatedTime(ranked: Ranked[]): Ranked[] {
   });
 }
 
-// 후보는 코드가 이미 안전하게 걸러 둔 것이라 "이런 영화는 빼라"는 말을 넣지 않는다. 지시가 길면 실수가 는다.
+// 후보는 코드가 이미 걸러 둔 것이라 지시문에는 "이런 영화는 빼라"는 말을 넣지 않는다. 지시가 길면 실수가 는다.
+// 예외: 마음이 약한 감정이면 사용자 메시지에 폭행·학대 한 줄을 더한다(pickRanked의 careLine).
 // "글에 있는 내용만"을 넣은 이유: AI는 제목·연도와 프로필 글만 받는데, "상영 시간이 길게 느껴질 수 있어요"처럼 모르는 사실을 지어내거나
 // "유쾌한 소동을 즐기고 싶어요"처럼 영화가 아니라 사용자 마음을 탈락 이유로 쓴 경우가 있었다(11/29 실제 요청).
 // 그걸 막으려고 "그 영화가 어떤 영화인지를 쓴다"를 넣었더니 줄거리 요약이, "영화 쪽 특징으로"로 바꾸니 영화 감정 나열이 됐다(11/29 동훈 확인).
@@ -122,6 +123,8 @@ skip_reason 나쁜 예: 영화 설명만 하는 것("슬프고 묵직한 여운�
 후보가 모두 잘 맞아 보여도 탈락 이유에는 그 영화가 다른 후보보다 아쉬운 점을 쓴다.
 두 이유 모두 후보 목록에 주어진 글에 있는 내용만 쓴다. 글에 없는 사실(상영 시간, 수위, 배우, 평점, 수상 등)은 쓰지 않는다.
 message: 사용자에게 건네는 말 한두 문장. 해요체. 영화 제목은 넣지 않는다.
+먼저 사용자의 마음에 공감하고, 응원이나 사람처럼 건네는 가벼운 한마디로 맺는다.
+무엇을 빼거나 골랐는지, 어떤 기준·순서로 골랐는지 같은 고르는 과정은 말하지 않는다.
 사용자가 겪은 일을 그대로 되풀이해 쓰지 않는다.
 이유는 반드시 그 번호의 영화 글만 보고 쓴다. 다른 번호 영화의 내용과 섞지 않는다.
 형식: {"message": "...", "ranked": [{"n": 1, "title": "", "pick_reason": "", "skip_reason": "", "skip_user": ""}]}`;
@@ -142,7 +145,11 @@ export async function pickRanked(input: PickInput, timeoutMs: number): Promise<{
   const list = input.movies
     .map((m, i) => `${i + 1}. ${m.title}${m.year ? ` (${m.year})` : ""}\n- 다루는 상황: ${m.situation}\n- 등장인물의 감정: ${m.character_feel}\n- 보고 난 뒤: ${m.after_feel}`)
     .join("\n");
-  const user = `사용자의 감정: ${input.feel} (${input.emotion})\n${input.situation ? `사용자의 상황: ${input.situation}\n` : ""}원하는 것: ${input.directionAsk}\n\n후보 목록\n${list}`;
+  // 마음이 약한 감정일 때만 한 줄 더한다. 소재 표시(태그)는 〈빈집〉(남편의 폭행)과 〈신데렐라〉(계모의 구박)를 똑같이 "학대 중심"으로 적어 코드로는 구분이 안 된다.
+  // 프로필 글에는 "남편에게 맞고 사는"처럼 드러나 있어 AI가 글을 읽고 거르게 한다(11/29 동훈 결정, C안). 코드 거르기의 보조 장치다.
+  // "사용자에게 말하지 않는다"를 붙인 이유: 처음 문구("사용자는 마음이 약해져 있다")를 건네는 말에 그대로 따라 쓰거나 "학대 장면이 드러난 영화는 제외했어요"라고 설명했다(11/29).
+  const careLine = TENDER.includes(input.emotion) ? "\n(고르는 기준, 사용자에게 말하지 않는다) 글에 폭행·학대 장면이 직접 드러나는 영화는 고르지 않는다." : "";
+  const user = `사용자의 감정: ${input.feel} (${input.emotion})\n${input.situation ? `사용자의 상황: ${input.situation}\n` : ""}원하는 것: ${input.directionAsk}${careLine}\n\n후보 목록\n${list}`;
   const raw = await chatJson<{ message?: unknown; ranked?: unknown }>(PICK_SYSTEM, user, 1100, timeoutMs, PICK_EFFORT);
 
   if (typeof raw.message !== "string" || !Array.isArray(raw.ranked)) throw new AiError("invalid");

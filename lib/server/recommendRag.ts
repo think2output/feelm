@@ -7,7 +7,7 @@ import { sampleCandidates, scoreMovies, strongCount, weightsFor, type ScoreMode,
 import { SearchError, fetchNoteIds, fetchProfiles, searchMovies, searchReady, type MovieRow, type Profile } from "./movieSearch";
 import { AiError, BudgetError } from "./openai";
 import { pickRanked, splitText, type Ranked, type Split } from "./ragAi";
-import { MIN_FEEL_SIM, MIN_POOL, NEAR_SITUATION_MAX, SAMPLE_POOL, SEARCH_BUDGET_MS } from "./ragConstants";
+import { DIRECTION_FLOOR, MIN_FEEL_SIM, MIN_POOL, NEAR_SITUATION_MAX, SAMPLE_POOL, SEARCH_BUDGET_MS } from "./ragConstants";
 import { DIRECTION_VECS, SEED_VECS } from "./ragVectors";
 import { traceEnabled, writeTrace } from "./trace";
 
@@ -136,6 +136,11 @@ export async function ragCandidates(
     for (const m of pool) if ((m.near_sim ?? 0) >= max) dropped.push({ id: m.tmdb_id, title: m.title, why: "경험과 너무 닮음" });
     pool = pool.filter((m) => (m.near_sim ?? 0) < max);
   }
+  // 고른 방향 점수가 너무 낮은 영화는 뺀다(11/29: "쉬기" 점수 0인 〈빈집〉이 감정·상황 유사도만으로 후보에 들어 추천됨)
+  const lowDir = (m: MovieRow) => (m.direction_scores[req.direction] ?? 0) < DIRECTION_FLOOR;
+  for (const m of pool) if (lowDir(m)) dropped.push({ id: m.tmdb_id, title: m.title, why: "방향 점수 낮음" });
+  pool = pool.filter((m) => !lowDir(m));
+  const dislikedInRange = filtered.disliked.filter((m) => !lowDir(m));
   const strong = strongCount(pool, req.direction);
   const feelSimMax = pool.length ? Math.max(...pool.map((m) => m.feel_sim)) : null;
   const nearValues = pool.map((m) => m.near_sim).filter((x): x is number => x !== null);
@@ -158,9 +163,9 @@ export async function ragCandidates(
   const scored = scoreMovies(pool, req.direction, mode);
   // 싫어요 때문에 뺀 영화 수(GA excluded_count): 싫어요가 아니었다면 후보 범위(점수 위쪽 SAMPLE_POOL편)에 들었을 영화만 센다.
   // 임시 로직의 "AI가 낸 후보 중 싫어요라 뺀 수"와 같은 뜻이 되게 맞춘 것이다. 표에 있기만 한 싫어요 영화를 다 세면 늘 목록 크기만큼 나온다.
-  const dislikedIds = new Set(filtered.disliked.map((m) => m.tmdb_id));
+  const dislikedIds = new Set(dislikedInRange.map((m) => m.tmdb_id));
   const excludedCount = dislikedIds.size
-    ? scoreMovies([...pool, ...filtered.disliked], req.direction, mode).slice(0, SAMPLE_POOL).filter((s) => dislikedIds.has(s.row.tmdb_id)).length
+    ? scoreMovies([...pool, ...dislikedInRange], req.direction, mode).slice(0, SAMPLE_POOL).filter((s) => dislikedIds.has(s.row.tmdb_id)).length
     : 0;
   const sampled = sampleCandidates(scored, opts.rnd);
 
