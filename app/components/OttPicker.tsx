@@ -9,14 +9,15 @@ import "./home.css";
 
 const OTT_IDS: OttId[] = ["netflix", "tving", "coupang", "disney", "wavve", "watcha"];
 
-// 닫힐 때의 박자 (11/27 태오 부탁: "쫀득하게 접히는" 느낌).
-// 칩 줄이 가운데로 눌리며 빠지고(FOLD_MS), 그사이 자리가 한 줄 높이로 줄어든다(SHRINK_MS). 접힌 줄은 살짝 넘쳤다가 제자리로 돌아온다(home.css의 home-ott-pop).
-// 자주 누르는 곳이 아니라(첫 방문 한 번, 가끔 바꿀 때) 움직임을 넣어도 느려지는 느낌이 없다. 전체 약 0.8초
-// (11/27 민주: 처음 값이 너무 얌전해서 눌리는 폭과 튀는 폭을 키웠다)
-const FOLD_MS = 200;
-const SHRINK_MS = 380;
+// 닫힐 때의 박자 (11/28 태오 시안: 다른 화면의 움직임과 결을 맞춰 차분하게 다시 잡았다. 전에는 칩 줄이 찌그러지며 빠지고 접힌 줄이 통통 튀어나왔다).
+// 칩 줄이 찌그러짐·흐림 없이 살짝 올라가며 사라지고(FOLD_MS), 그사이 자리가 한 줄 높이로 줄어든다(SHRINK_MS). 접힌 줄은 튀지 않고 조용히 떠오른다(home.css의 home-ott-settle, 0.22초).
+// 자주 누르는 곳이 아니라(첫 방문 한 번, 가끔 바꿀 때) 움직임을 넣어도 느려지는 느낌이 없다
+const FOLD_MS = 165;
+const SHRINK_MS = 330;
+const FOLD_UP = 4; // 칩 줄이 사라지며 올라가는 거리(px)
 const CLOSED_H = 44; // 접힌 한 줄의 높이 (min-h-11)
-const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
+const EASE_EXIT = "cubic-bezier(0.8, 0, 0.8, 0)"; // 나감: 천천히 출발했다가 빠르게 빠진다 (home.css의 --home-ease-exit와 같은 값)
+const EASE_IN_OUT = "cubic-bezier(0.65, 0, 0.35, 1)"; // 자리: 천천히 출발해 속도를 냈다가 부드럽게 멈춘다
 
 type Props = {
   /** 저장된 내 OTT. null = 아직 고른 적 없음(첫 방문), 빈 배열 = "상관없어요" */
@@ -34,10 +35,11 @@ export default function OttPicker({ value, ready, onChange }: Props) {
   const [openByUser, setOpenByUser] = useState<boolean | null>(null);
   const open = openByUser ?? value === null;
   const picked = value ?? [];
-  // 닫히는 중(칩 줄이 접히는 동안)과, 방금 닫혀서 접힌 줄이 튀어나와야 하는지
+  // 닫히는 중(칩 줄이 사라지는 동안)과, 방금 닫혀서 접힌 줄이 떠올라야 하는지
   const [folding, setFolding] = useState(false);
-  const [popped, setPopped] = useState(false);
+  const [settled, setSettled] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
+  const groupRef = useRef<HTMLDivElement>(null);
   const foldTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(foldTimer.current), []);
 
@@ -56,13 +58,20 @@ export default function OttPicker({ value, ready, onChange }: Props) {
       setOpenByUser(false);
       return;
     }
-    // 폰에서는 칩이 두세 줄이라 닫히면 높이가 확 준다. 아래 입력창이 툭 올라오지 않게 자리를 부드럽게 줄인다.
-    // 칩 줄은 자리 가운데에 놓여 있어서, 자리가 줄어드는 동안 가운데로 접혀 들어가는 것처럼 보인다
-    box.animate([{ height: `${box.offsetHeight}px` }, { height: `${CLOSED_H}px` }], { duration: SHRINK_MS, easing: EASE_OUT });
+    // 폰에서는 칩이 두세 줄이라 닫히면 높이가 확 준다. 아래 입력창이 툭 올라오지 않게 자리를 부드럽게 줄인다
+    box.animate([{ height: `${box.offsetHeight}px` }, { height: `${CLOSED_H}px` }], { duration: SHRINK_MS, easing: EASE_IN_OUT });
+    // 칩 줄에는 떠오름(home-rise) 애니메이션이 걸려 있어서 CSS transition으로는 투명도가 서서히 바뀌지 않는다. 그래서 여기서 직접 움직인다
+    groupRef.current?.animate(
+      [
+        { opacity: 1, transform: "translateY(0)" },
+        { opacity: 0, transform: `translateY(-${FOLD_UP}px)` },
+      ],
+      { duration: FOLD_MS, easing: EASE_EXIT, fill: "forwards" },
+    );
     setFolding(true);
     foldTimer.current = window.setTimeout(() => {
       setFolding(false);
-      setPopped(true);
+      setSettled(true);
       setOpenByUser(false);
     }, FOLD_MS);
   };
@@ -77,9 +86,9 @@ export default function OttPicker({ value, ready, onChange }: Props) {
           key="open"
           role="group"
           aria-label={copy.ott.question}
-          // 닫힐 때: 위아래로 눌리며 흐려진다. 나가는 움직임이라 들어올 때(0.7초)보다 훨씬 짧다
-          className={`flex flex-wrap items-center justify-center gap-1.5 ${folding ? "pointer-events-none scale-x-[0.8] scale-y-[0.3] opacity-0 blur-[4px] transition-[scale,opacity,filter]" : "home-rise"}`}
-          style={folding ? { transitionDuration: `${FOLD_MS}ms`, transitionTimingFunction: EASE_OUT } : undefined}
+          ref={groupRef}
+          // 닫히는 동안에는 눌리지 않게만 한다. 사라지는 움직임은 close()에서 직접 준다
+          className={`home-rise flex flex-wrap items-center justify-center gap-1.5 ${folding ? "pointer-events-none" : ""}`}
         >
           <span className="mr-1 text-sm text-ink">{copy.ott.question}</span>
           {OTT_IDS.map((id) => {
@@ -130,11 +139,11 @@ export default function OttPicker({ value, ready, onChange }: Props) {
           type="button"
           aria-label={`${copy.ott.edit} (${summary})`}
           onClick={() => {
-            setPopped(false);
+            setSettled(false);
             setOpenByUser(true);
           }}
-          // 방금 접혔을 때만 쫀득하게 튀어나온다. 처음부터 접혀 있던 경우(다시 방문)에는 가만히 있는다
-          className={`home-press inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs text-ink-muted hover:text-ink ${popped ? "home-ott-pop" : ""}`}
+          // 방금 접혔을 때만 조용히 떠오른다. 처음부터 접혀 있던 경우(다시 방문)에는 가만히 있는다
+          className={`home-press inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs text-ink-muted hover:text-ink ${settled ? "home-ott-settle" : ""}`}
         >
           {copy.ott.mine}: <span className="text-ink">{summary}</span>
           <Pencil size={12} aria-hidden />
