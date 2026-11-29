@@ -14,7 +14,7 @@ import { pickOne, uniqueById } from "./variety";
 // 그 뒤는 같다: TMDB로 지금 볼 수 있는 OTT 확인 → 거르기 → 위쪽 몇 편 중 1편 → 고민했던 후보 → 상세 주소·관객 반응.
 // RAG는 검색 단계에서 실패하거나 후보가 모자라면 그 요청만 임시 로직으로 처리한다.
 
-const TOTAL_MS = 15000; // 서버 전체 15초 (설계 문서 "시간 예산")
+const TOTAL_MS = 17000; // 서버 전체 17초. 설계 문서는 15초였으나 늦은 검색을 오류 대신 기다리려고 늘렸다(11/29 동훈, ragConstants.ts SEARCH_BUDGET_MS). 화면은 20초까지 기다린다
 const AI_TIMEOUT_MS = 10000; // 설계 문서는 6초지만 11/26 실측 7.5~8.4초라 10초로 정함(동훈 결정, 우현에게 알림). 전체 15초는 그대로
 const RETRY_MIN_LEFT_MS = 7000; // 남은 시간이 이보다 적으면 AI를 다시 부르지 않는다
 const DETAIL_RESERVE_MS = 1500; // 후보 확인을 이만큼 일찍 끊어, 고른 영화의 상세 주소(위키데이터)를 조회할 시간을 남긴다

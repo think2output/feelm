@@ -7,7 +7,7 @@ import { sampleCandidates, scoreMovies, strongCount, weightsFor, type ScoreMode,
 import { SearchError, fetchNoteIds, fetchProfiles, searchMovies, searchReady, type MovieRow, type Profile } from "./movieSearch";
 import { AiError, BudgetError } from "./openai";
 import { pickRanked, splitText, type Ranked, type Split } from "./ragAi";
-import { DIRECTION_FLOOR, MIN_FEEL_SIM, MIN_POOL, NEAR_SITUATION_MAX, SAMPLE_POOL, SEARCH_BUDGET_MS } from "./ragConstants";
+import { DIRECTION_FLOOR, MIN_FEEL_SIM, MIN_POOL, NEAR_SITUATION_MAX, SAMPLE_POOL, SEARCH_BUDGET_MS, FALLBACK_MIN_MS } from "./ragConstants";
 import { DIRECTION_VECS, SEED_VECS } from "./ragVectors";
 import { traceEnabled, writeTrace } from "./trace";
 
@@ -59,7 +59,11 @@ export async function ragCandidates(
   const lap = (name: string, from: number) => (ms[name] = Date.now() - from);
   // 추적 기록에 쌓아 갈 내용. 어떤 결과로 끝나든 finish()가 한 건으로 남긴다. 사용자 문장 원문은 넣지 않는다
   const trace: Record<string, unknown> = { at: new Date().toISOString(), emotion: req.emotion, direction: req.direction, my_ott: req.my_ott };
-  const finish = async (result: RagResult): Promise<RagResult> => {
+  const finish = async (picked: RagResult): Promise<RagResult> => {
+    // 임시 로직으로 넘기려는데 남은 시간이 모자라면 넘기지 않고 시간 초과로 끝낸다(넘겨 봐야 실패한다). 넘기려던 까닭은 기록에 남긴다
+    const late = picked.kind === "fallback" && deadline - Date.now() < FALLBACK_MIN_MS;
+    if (late) trace.late_fallback = picked.reason;
+    const result: RagResult = late ? { kind: "error", error: "timeout" } : picked;
     ms.total = Date.now() - startedAt;
     await writeTrace({ ...trace, result: result.kind, ...(result.kind === "fallback" ? { reason: result.reason } : {}), ...(result.kind === "error" ? { error: result.error } : {}), ms });
     return result;
