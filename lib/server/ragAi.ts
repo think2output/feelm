@@ -62,7 +62,8 @@ export type Ranked = { index: number; pick_reason: string; skip_reason: string; 
 // 걸리는 수가 많으면 처리 방법을 다시 정하기로 했다 → 추적 기록의 skip_replaced로 센다.
 export const SKIP_REASON_FALLBACK = "이번엔 다른 영화가 조금 더 맞았어요";
 // 프로필 글에 없는 사실. AI가 지어내기 쉬운 것들이다(11/29 실제 요청에서 "상영 시간이 길게 느껴질 수 있어요")
-const SKIP_BANNED = ["상영시간", "러닝타임", "평점", "수상", "배우", "주연", "감독", "관람등급"];
+// 공백을 지운 문장에서 찾으므로 다른 뜻으로도 쓰이는 낱말은 좁혀 둔다("배우는 이야기", "수상한 분위기"가 걸렸다, 11/29 리뷰)
+const SKIP_BANNED = ["상영시간", "러닝타임", "평점", "수상작", "수상경력", "상을받", "배우의", "배우가", "배우들", "주연", "감독", "관람등급"];
 const squash = (s: string) => s.replace(/\s+/g, "");
 const SKIP_MAX = 45; // 지시문은 40자로 시키고, 1~5자 넘친 문장(실측 41자)까지는 버리지 않는다(화면은 줄바꿈으로 보여 준다)
 
@@ -84,7 +85,7 @@ function checkSkip(reason: unknown, userPart: unknown, title: string): { ok: str
   if (tk.length >= 2 && titleKey(r).includes(tk)) return { fail: "title" };
   if (SKIP_BANNED.some((w) => sr.includes(w))) return { fail: "banned" };
   // "잘 맞아요"로 끝나면 탈락 이유가 아니라 추천 이유다(11/29: '실컷 울기'처럼 후보가 다 잘 맞을 때 이렇게 썼다)
-  if (/잘맞아요|어울려요/.test(sr) && !/않|안맞|덜/.test(sr)) return { fail: "says_fits" };
+  if (/잘맞아요|어울려요/.test(sr) && !/않|안맞|안어울|덜/.test(sr)) return { fail: "says_fits" };
   return { ok: r };
 }
 
