@@ -83,6 +83,20 @@ export async function searchMovies(
 }
 
 /**
+ * DB를 미리 깨운다. 첫 화면이 여는 /api/warm에서 부른다.
+ * 서버를 켠 직후나 오래 쉰 뒤 첫 DB 검색은 연결을 새로 맺느라 2.6~2.9초 걸려(평소 0.2초) 검색 단계 예산(6.5초)을 넘겼다(11/29 로컬 실측).
+ * 가장 가벼운 질문(1줄) 하나만 한다. 깨우기는 덤이라 실패해도 조용히 넘어간다.
+ */
+export async function warmDb(): Promise<void> {
+  if (!searchReady()) return;
+  try {
+    await request("/rest/v1/movies?select=tmdb_id&limit=1", 3000);
+  } catch {
+    // 깨우기 실패는 추천에 영향이 없다. 실제 검색이 다시 시도한다
+  }
+}
+
+/**
  * 한줄평(audience_notes)이 하나라도 있는 영화 id. 시연 스위치(RECOMMEND_DEMO_NOTES_ONLY)를 켰을 때만 부른다.
  * match_movies(원격에 적용된 DB 함수)를 고치지 않으려고 따로 묻는다. 검색과 동시에 불러 시간을 늘리지 않는다
  */
