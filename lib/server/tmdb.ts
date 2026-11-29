@@ -10,19 +10,33 @@ const MIN_VOTES = 50; // 평가한 사람이 이보다 적으면 평점을 숨�
 
 export const tmdbReady = () => Boolean(process.env.TMDB_API_KEY);
 
+/**
+ * TMDB에 물어보지 못했을 때(키 오류·서버 오류·연결 끊김·시간 초과). "그런 영화가 없다"(404)와 구분한다.
+ * 구분하지 않으면 TMDB 장애 때 모든 후보가 "없는 영화"로 버려져 화면이 "볼 수 있는 곳이 없어요"라고 잘못 안내했다(11/29 QA).
+ */
+export class TmdbError extends Error {}
+
 // 키가 v4 읽기 토큰(eyJ…)이면 헤더로, v3 API 키면 주소에 붙여 보낸다.
+// 404(그런 영화 없음)만 null이고, 나머지 실패는 TmdbError로 알린다(고르는 쪽이 그 후보만 버리고 장애였는지 기억한다)
 async function get<T>(path: string, params: Record<string, string>): Promise<T | null> {
   const key = process.env.TMDB_API_KEY ?? "";
   const bearer = key.startsWith("eyJ");
   const qs = new URLSearchParams({ ...params, ...(bearer ? {} : { api_key: key }) });
+  let res: Response;
   try {
-    const res = await fetch(`${BASE}${path}?${qs}`, {
+    res = await fetch(`${BASE}${path}?${qs}`, {
       headers: bearer ? { authorization: `Bearer ${key}` } : undefined,
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    return res.ok ? ((await res.json()) as T) : null;
+  } catch (e) {
+    throw new TmdbError(e instanceof Error && e.name === "TimeoutError" ? "timeout" : "network");
+  }
+  if (res.status === 404) return null;
+  if (!res.ok) throw new TmdbError(`http ${res.status}`);
+  try {
+    return (await res.json()) as T;
   } catch {
-    return null; // 시간 초과·네트워크 오류는 그 후보만 버린다
+    throw new TmdbError("body"); // 본문을 읽다 끊기거나 JSON이 아닌 경우
   }
 }
 

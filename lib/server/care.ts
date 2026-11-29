@@ -93,3 +93,7 @@ export function touchesAny(movieKeywords: string[], avoid: string[]): boolean {
   const wanted = avoid.map(norm).filter((a) => a.trim().length >= 3);
   return movieKeywords.some((k) => wanted.some((a) => norm(k).includes(a)));
 }
+
+// 추천 RAG(recommendRag.ts)가 같은 규칙을 영화 표의 소재 칸에 적용하려고 가져다 쓴다. 규칙 내용은 위 그대로다.
+export { CARES, WANTS_IT };
+export type { Care };
