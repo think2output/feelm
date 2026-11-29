@@ -3,6 +3,7 @@ import type { ApiError, DirectionId, EmotionId, OttId, RecommendRequest, Recomme
 import { ALWAYS_AVOID, DARK_THEMES, careFor, touchesAny } from "./care";
 import { getAudienceNotes } from "./audienceNotes";
 import { AiError, BudgetError, chatJson } from "./openai";
+import { ONE_MOVIE_RULE } from "./ragAi";
 import { ragCandidates, ragReady, type RagResult } from "./recommendRag";
 import { myOttFirst, rejectReason } from "./rejectReason";
 import { detailUrls, findMovie, movieInfo, type MovieInfo } from "./tmdb";
@@ -58,7 +59,7 @@ function systemPrompt(avoidThemes: string[]) {
 ${avoidThemes.length ? `다음 소재가 중심인 영화는 고르지 않는다: ${avoidThemes.join(", ")}\n` : ""}각 후보: title(한국어 제목), original_title(원제, 원어 그대로), year(개봉 연도 숫자),
 pick_reason(이 영화를 추천하는 이유, 사용자 기분 기준 한 문장),
 skip_reason(이번엔 고르지 않을 때 이유. 해요체 한 문장, 40자 이내, 영화 제목은 넣지 않는다. 화면에 "〈제목〉 이유"로 붙어 보인다).
-message: 사용자에게 건네는 말 한두 문장. 해요체. 영화 제목은 넣지 않는다.
+message: 사용자에게 건네는 말 한두 문장. 해요체. 영화 제목은 넣지 않는다. ${ONE_MOVIE_RULE}
 형식: {"message": "...", "candidates": [{"title": "", "original_title": "", "year": 2019, "pick_reason": "", "skip_reason": ""}]}`;
 }
 
