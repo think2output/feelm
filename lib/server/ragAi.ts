@@ -65,34 +65,33 @@ export const SKIP_REASON_FALLBACK = "이번엔 다른 영화가 조금 더 맞�
 // 공백을 지운 문장에서 찾으므로 다른 뜻으로도 쓰이는 낱말은 좁혀 둔다("배우는 이야기", "수상한 분위기"가 걸렸다, 11/29 리뷰)
 const SKIP_BANNED = ["상영시간", "러닝타임", "평점", "수상작", "수상경력", "상을받", "배우의", "배우가", "배우들", "주연", "감독", "관람등급"];
 const squash = (s: string) => s.replace(/\s+/g, "");
-const SKIP_MAX = 45; // 지시문은 40자로 시키고, 1~5자 넘친 문장(실측 41자)까지는 버리지 않는다(화면은 줄바꿈으로 보여 준다)
+// 결말을 미리 알려 주는 낱말. 프로필 글(특히 "보고 난 뒤")에 결말이 담긴 영화가 있어 지시문만으로는 못 막는다(11/30 QA: "사랑의 몰락", "세자의 죽음이 주는 충격").
+// 걸리면 기본 문구로 바꾼다. 액션의 "적을 죽이는"처럼 결말이 아닌 문장도 걸리지만 기본 문구라 해가 없다. 근본 해결은 프로필 글 검수(마감 뒤)
+const SKIP_SPOILER = ["죽음", "죽는", "죽은", "죽게", "숨지", "숨진", "결말", "반전", "몰락", "정체가", "정체를", "정체는"];
+const SKIP_MAX = 45; // 지시문은 30자 안팎으로 시키지만 AI는 글자 수를 잘 못 세서 평균 34~37자로 쓴다. 45자까지는 받는다(화면은 줄바꿈으로 보여 준다)
 
 /**
- * 탈락 이유가 "영화 쪽 특징 + 지금 사용자에게 안 맞는 점" 모양인지 코드로 확인한다. 통과하면 다듬은 문장, 아니면 null.
- * AI가 사용자 쪽 부분(skip_user)을 따로 적게 해서, 그 부분이 문장 안에 실제로 있고 앞에 영화 쪽 부분도 있는지 본다.
- * 11/29: 이 모양을 프롬프트로만 시켰더니 영화 감정을 나열하거나("슬프고 묵직한 여운이 남아요") 줄거리를 요약했다.
+ * 탈락 이유를 코드로 확인한다. 통과하면 다듬은 문장, 아니면 걸린 까닭.
+ * 문장 모양은 따지지 않고 정해진 기준만 본다: 길이, 제목, 글에 없는 사실, 결말 낱말.
+ * (11/29까지는 "영화 쪽 + 사용자 쪽" 모양을 skip_user 칸으로 검사했지만, 탈락 이유를 1위와 견주게 바꾸면서 뺐다. 지시문이 짧아지고 출력도 줄었다)
  */
-function checkSkip(reason: unknown, userPart: unknown, title: string): { ok: string } | { fail: string } {
-  if (typeof reason !== "string" || typeof userPart !== "string") return { fail: "no_field" };
+function checkSkip(reason: unknown, title: string): { ok: string } | { fail: string } {
+  if (typeof reason !== "string") return { fail: "no_field" };
   const r = reason.trim();
   const len = [...r].length;
   if (len < 8 || len > SKIP_MAX) return { fail: `length_${len}` };
   const sr = squash(r);
-  const su = squash(userPart);
-  if (su.length < 4 || !sr.includes(su)) return { fail: "user_part_missing" };
-  if (sr.length - su.length < 4) return { fail: "movie_part_missing" };
   const tk = titleKey(title);
   if (tk.length >= 2 && titleKey(r).includes(tk)) return { fail: "title" };
   if (SKIP_BANNED.some((w) => sr.includes(w))) return { fail: "banned" };
-  // "잘 맞아요"로 끝나면 탈락 이유가 아니라 추천 이유다(11/29: '실컷 울기'처럼 후보가 다 잘 맞을 때 이렇게 썼다)
-  if (/잘맞아요|어울려요/.test(sr) && !/않|안맞|안어울|덜/.test(sr)) return { fail: "says_fits" };
+  if (SKIP_SPOILER.some((w) => sr.includes(w))) return { fail: "spoiler" };
   return { ok: r };
 }
 
 /**
  * 탈락 이유 다섯 문장에 "지금은"·"오늘은"이 되풀이되면 두 번째부터 그 낱말만 지운다(11/29: 다섯 문장이 모두 "지금은 …"으로 시작해 어색했다).
  * 이 두 낱말은 빼도 문장이 깨지지 않는다("우정 갈등이 있어 지금은 웃음만 즐기기엔 답답해요" → "… 있어 웃음만 즐기기엔 답답해요").
- * 지시문으로도 막지만 작은 모델이라 다 지키지 못해 코드로 한 번 더 막는다. 기본 문구로 바꾼 문장은 건드리지 않는다.
+ * 기본 문구로 바꾼 문장은 건드리지 않는다.
  */
 function trimRepeatedTime(ranked: Ranked[]): Ranked[] {
   let used = false;
@@ -105,12 +104,14 @@ function trimRepeatedTime(ranked: Ranked[]): Ranked[] {
 
 // 후보는 코드가 이미 걸러 둔 것이라 지시문에는 "이런 영화는 빼라"는 말을 넣지 않는다. 지시가 길면 실수가 는다.
 // 예외: 마음이 약한 감정이면 사용자 메시지에 폭행·학대 한 줄을 더한다(pickRanked의 careLine).
-// "글에 있는 내용만"을 넣은 이유: AI는 제목·연도와 프로필 글만 받는데, "상영 시간이 길게 느껴질 수 있어요"처럼 모르는 사실을 지어내거나
-// "유쾌한 소동을 즐기고 싶어요"처럼 영화가 아니라 사용자 마음을 탈락 이유로 쓴 경우가 있었다(11/29 실제 요청).
-// 그걸 막으려고 "그 영화가 어떤 영화인지를 쓴다"를 넣었더니 줄거리 요약이, "영화 쪽 특징으로"로 바꾸니 영화 감정 나열이 됐다(11/29 동훈 확인).
-// 그래서 화면과 처음 약속한 문구 모양("영화의 점 + 지금 사용자에게 왜 안 맞는지")을 예시로 주고, checkSkip이 코드로 확인한다.
-// 추천 이유와 탈락 이유를 둘 다 받는 까닭: 뒤에서 OTT를 다시 확인한 뒤 위쪽 3편 중 하나를 고르고 나머지를 "고민했던 후보"로 보여 주므로,
-// 어느 영화가 추천작이 될지 이 시점에는 모른다(pickMovie.ts).
+// "글에 있는 내용만"을 넣은 이유: AI는 제목·연도와 프로필 글만 받는데, "상영 시간이 길게 느껴질 수 있어요"처럼 모르는 사실을 지어낸 적이 있다(11/29).
+// 탈락 이유는 "1위와 견줘 덜 맞는 점"으로 묻는다(11/30 동훈 결정). RAG는 AI의 1위를 그대로 추천하므로(pickMovie.ts) 탈락 이유가 실제 비교가 된다.
+//  - 전에는 "왜 안 맞나"를 물었는데, 좋다고 고른 5편 모두에 단점을 지어내야 해서 깎아내리거나 억지 반대말이 나왔고(60문장 중 33),
+//    그걸 막으려 예시·나쁜 예·금지가 붙어 지시문이 약 1,100자가 됐다. 게다가 1~3위 중 무작위로 추천해 "고민 끝에 떨어뜨리는" 연출과 실제가 달랐다.
+//  - "언제 어울리나"(긍정 소개)는 사용자와 반대 마음을 지어내 영화와 거꾸로 된 말이 나왔다(59문장 중 약 15).
+//  - "1위 영화의 내용은 쓰지 않는다": 화면에서 1위는 마지막에 공개되는데 "부부의 소동보다…"처럼 1위 내용을 끌어왔다.
+//  - "결말이나 반전은 쓰지 않는다": 〈컨택트〉 "미래의 슬픔과 상실"처럼 결말이 새어 나왔다. 낱말은 checkSkip이 한 번 더 막는다.
+//  - "까닭이 드러나게"를 더하면 평균 41자로 길어져(45자 초과 14/48) 넣지 않았다. 특징만 말하는 문장이 약 10% 남는다(11/30 24문장 시험).
 // 건네는 말 규칙(11/29 동훈). 처음엔 "제외했어요"처럼 고르는 과정을 설명해 공감·응원으로 바꿨다.
 // 두 안을 24건씩 비교: "공감 + 응원으로 맺기"는 '당신' 2건·과정 설명 1건·"…요, 오늘은…"처럼 쉼표로 늘어지는 문장이 잦았고,
 // "공감 + 응원·한마디 또는 권하는 짧은 이유"(지금 것)는 '당신' 0건·과정 설명 0건으로 더 자연스러웠다. 줄표(—)는 둘 다 0건이었다.
@@ -124,19 +125,13 @@ const PICK_SYSTEM = `너는 지금 기분에 맞는 영화를 골라 주는 큐�
 아래 후보 목록의 영화만 고를 수 있다. 번호로 답한다. 목록에 없는 영화는 고르지 않는다.
 사용자의 감정과 원하는 것에 어울리는 순서대로 정확히 ${RANKED}편을 고른다.
 각 영화: n(후보 번호), title(그 번호의 영화 제목을 목록 그대로), pick_reason(이 영화를 추천하는 이유, 사용자 기분 기준 해요체 한 문장),
-skip_reason(이번엔 고르지 않을 때 이유. 앞부분은 그 영화의 어떤 점, 뒷부분은 그 점이 사용자의 감정·원하는 것과 어긋나는 까닭을 한 문장으로 잇는다. 해요체, 영화 제목은 넣지 않는다. 화면에 "〈제목〉 이유"로 붙어 보인다),
-skip_user(skip_reason의 뒷부분, 즉 어긋나는 까닭 부분을 글자 그대로).
-skip_reason 길이: 띄어쓰기 포함 30자 안팎, 절대 40자를 넘기지 않는다. 영화 쪽은 낱말 두세 개로 줄이고 줄거리를 설명하지 않는다.
-친구에게 말하듯 자연스러운 한국어로 쓴다. 다섯 문장은 시작과 끝맺음을 서로 다르게 쓴다. "지금은"·"오늘은"은 다섯 문장을 통틀어 한 번만 쓴다.
-skip_reason 참고 예(모양을 그대로 따라 하지 말고 말투만 참고): "웃기긴 한데 웃을 힘까진 안 날 것 같아요"(skip_user: "웃을 힘까진 안 날 것 같아요"), "잔잔한 편이라 보다가 늘어질 수 있어요", "여운이 묵직해서 쉬려던 마음엔 버거워요", "긴장이 계속돼서 편히 웃긴 어려워요", "그리움이 길게 이어져 펑펑 울기엔 잔잔해요", "악당과의 싸움이 길어 머리 식히기엔 바빠요", "따뜻하지만 속 시원한 한 방은 약해요".
-skip_reason 나쁜 예: 영화 설명만 하는 것("슬프고 묵직한 여운이 남아요"), 줄거리 요약, 맞는다는 말("울고 싶은 마음에 잘 맞아요"), 딱딱한 말("웃음만 원하면 덜 맞아요"), 사용자를 높이는 말("원하시는").
-후보가 모두 잘 맞아 보여도 탈락 이유에는 그 영화가 다른 후보보다 아쉬운 점을 쓴다.
-두 이유 모두 후보 목록에 주어진 글에 있는 내용만 쓴다. 글에 없는 사실(상영 시간, 수위, 배우, 평점, 수상 등)은 쓰지 않는다.
+skip_reason(1위는 빈 문자열. 2~5위는 1위 영화와 견줘 이 영화가 지금 사용자에게 덜 맞는 점 한 가지를 한 문장으로. 사용자의 감정·상황과 그 영화의 글에 기대어 쓰고, 영화를 깎아내리지 않는다. 1위 영화의 내용은 쓰지 않는다. 결말이나 반전은 쓰지 않는다. 해요체, 30자 안팎, 영화 제목은 넣지 않는다. 화면에 "〈제목〉 이유"로 붙어 보인다).
+두 이유 모두 그 영화의 글에 있는 내용으로만 쓴다.
 message: 사용자에게 건네는 말 한두 문장. 해요체. 영화 제목은 넣지 않는다.
 ${MESSAGE_RULE}
 사용자가 겪은 일을 그대로 되풀이해 쓰지 않는다.
 이유는 반드시 그 번호의 영화 글만 보고 쓴다. 다른 번호 영화의 내용과 섞지 않는다.
-형식: {"message": "...", "ranked": [{"n": 1, "title": "", "pick_reason": "", "skip_reason": "", "skip_user": ""}]}`;
+형식: {"message": "...", "ranked": [{"n": 1, "title": "", "pick_reason": "", "skip_reason": ""}]}`;
 
 // 후보 12편의 글을 읽고 5편을 고르는 데 추론까지 하면 시간이 모자란다(임시 로직과 같은 설정을 쓴다)
 const PICK_EFFORT = process.env.OPENAI_CANDIDATE_EFFORT ?? "none";
@@ -164,7 +159,7 @@ export async function pickRanked(input: PickInput, timeoutMs: number): Promise<{
   if (typeof raw.message !== "string" || !Array.isArray(raw.ranked)) throw new AiError("invalid");
   const seen = new Set<number>();
   const ranked: Ranked[] = [];
-  for (const r of raw.ranked as { n?: unknown; title?: unknown; pick_reason?: unknown; skip_reason?: unknown; skip_user?: unknown }[]) {
+  for (const r of raw.ranked as { n?: unknown; title?: unknown; pick_reason?: unknown; skip_reason?: unknown }[]) {
     let n = typeof r?.n === "string" ? Number(r.n) : r?.n; // "3"처럼 글자로 답하기도 한다
     // 제목도 함께 적게 해서 번호와 맞는지 확인한다. AI가 번호를 헷갈려 다른 영화의 이유를 붙인 일이 있었다(11/29 실제 요청).
     // 이유 문장은 방금 적은 제목의 영화를 따라가므로, 둘이 다르면 제목 쪽을 믿는다. 목록에 없는 제목이면 그 줄을 버린다.
@@ -179,7 +174,7 @@ export async function pickRanked(input: PickInput, timeoutMs: number): Promise<{
     seen.add(n);
     // 탈락 이유가 모양을 어겨도 영화는 버리지 않는다(추천작이 될 수도 있다). 이유만 기본 문구로 바꾼다
     // skip_replaced에는 걸린 까닭을 앞에 붙여 둔다(예: "[length_52] 원래 문장"). 어떤 검사에 많이 걸리는지 보려고
-    const skip = checkSkip(r.skip_reason, r.skip_user, input.movies[n - 1].title);
+    const skip = checkSkip(r.skip_reason, input.movies[n - 1].title);
     ranked.push({
       index: n - 1,
       pick_reason: r.pick_reason,

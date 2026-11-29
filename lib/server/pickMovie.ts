@@ -200,7 +200,9 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
   const mine = (m: Checked) => req.my_ott.length === 0 || m.info.providers.some((p) => req.my_ott.includes(p.id));
   // AI 1등을 그대로 쓰지 않고 위쪽 몇 편 중 무작위로 고른다(같은 영화만 나오는 문제, variety.ts)
   const onAnyOtt = (m: Checked) => m.info.providers.length > 0;
-  const chosen = pickOne(unique, (m) => onAnyOtt(m) && mine(m), onAnyOtt);
+  // RAG는 AI의 1위(조건을 통과한 첫 영화)를 그대로 추천한다. 탈락 이유가 1위와 견줘 쓰였기 때문이다(11/30 동훈 결정, ragAi.ts).
+  // 다양성은 검색 단계의 "위쪽 30편 중 12편 무작위 뽑기"가 맡는다. 임시 로직은 지금처럼 위쪽 3편 중 무작위
+  const chosen = pickOne(unique, (m) => onAnyOtt(m) && mine(m), onAnyOtt, rag?.kind === "ok" ? () => 0 : undefined);
   // 고를 영화가 없을 때: 확인하지 못한 후보가 있었다면 TMDB 장애라 "볼 수 있는 곳 없음"이 아니다. 다시 해 볼 수 있게 timeout으로 답한다
   if (!chosen) return { ok: false, error: tmdbFailed ? "timeout" : "no_provider" };
 
