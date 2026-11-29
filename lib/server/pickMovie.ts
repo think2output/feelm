@@ -6,7 +6,7 @@ import { AiError, BudgetError, chatJson } from "./openai";
 import { ONE_MOVIE_RULE } from "./ragAi";
 import { ragCandidates, ragReady, type RagResult } from "./recommendRag";
 import { myOttFirst, rejectReason } from "./rejectReason";
-import { detailUrls, findMovie, movieInfo, type MovieInfo } from "./tmdb";
+import { TmdbError, detailUrls, findMovie, movieInfo, type MovieInfo } from "./tmdb";
 import { pickOne, uniqueById } from "./variety";
 
 // 추천 1편 고르기. 후보를 뽑는 방법이 두 가지이고, 뽑은 뒤의 처리는 같다.
@@ -161,14 +161,22 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
   const seenIds = new Set((req.seen ?? []).map((s) => s.id));
   const dislikedIds = new Set((req.disliked ?? []).map((s) => s.id));
   const excluded = new Set<number>();
+  let tmdbFailed = false; // 후보 중 하나라도 TMDB 장애로 확인하지 못했는지
   const checkBudget = deadline - Date.now() - DETAIL_RESERVE_MS;
   const checked = (
     await Promise.all(
       ai.candidates.slice(0, CANDIDATES).map((c) =>
         within(
           (async (): Promise<Checked | null> => {
-            const id = c.id ?? (await findMovie(c.title, c.original_title, c.year));
-            const info = id ? await movieInfo(id) : null;
+            let info: MovieInfo | null;
+            try {
+              const id = c.id ?? (await findMovie(c.title, c.original_title, c.year));
+              info = id ? await movieInfo(id) : null;
+            } catch (e) {
+              if (!(e instanceof TmdbError)) throw e;
+              tmdbFailed = true; // 그 후보만 버린다. 아래에서 고를 영화가 없을 때 안내를 정하는 데 쓴다
+              return null;
+            }
             if (info && dislikedIds.has(info.id)) excluded.add(info.id);
             // RAG 후보(c.id 있음)는 영화 표의 소재 칸으로 이미 걸렀으므로 TMDB 키워드로 다시 거르지 않는다.
             // 다시 거르면 성폭력·아동학대처럼 사람이 다시 판정해 둔 결과가 키워드 때문에 뒤집힌다.
@@ -193,7 +201,8 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
   // AI 1등을 그대로 쓰지 않고 위쪽 몇 편 중 무작위로 고른다(같은 영화만 나오는 문제, variety.ts)
   const onAnyOtt = (m: Checked) => m.info.providers.length > 0;
   const chosen = pickOne(unique, (m) => onAnyOtt(m) && mine(m), onAnyOtt);
-  if (!chosen) return { ok: false, error: "no_provider" };
+  // 고를 영화가 없을 때: 확인하지 못한 후보가 있었다면 TMDB 장애라 "볼 수 있는 곳 없음"이 아니다. 다시 해 볼 수 있게 timeout으로 답한다
+  if (!chosen) return { ok: false, error: tmdbFailed ? "timeout" : "no_provider" };
 
   const { keywords, ...movie } = chosen.info; // keywords는 거르기에만 쓰고 응답에는 넣지 않는다
   void keywords;
