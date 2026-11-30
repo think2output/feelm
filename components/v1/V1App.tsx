@@ -14,9 +14,10 @@ import SavedView from "@/components/theme/SavedView";
 import ThemeView from "@/components/theme/ThemeView";
 import FaceIcon from "@/components/v1/FaceIcon";
 import FeedbackForm from "@/components/v1/FeedbackForm";
+import InfoTip from "@/components/v1/InfoTip";
 import { SafariBar, StatusBar } from "@/components/v1/DeviceChrome";
 import { useSaved } from "@/lib/useSaved";
-import { candidatesFor, CRISIS, DIRECTION_KIND, ERRORS, EXAMPLE_CHIPS, INPUT_MAX, isCrisis, MY_OTT_CHOICES, NO_MORE, OTTS, readEmotion, type Candidate, type DirectionKind, type ErrorKind, type FailKind, type InputErrorKind, type OttId } from "@/data/v1";
+import { candidatesFor, CRISIS, DIRECTION_KIND, ERRORS, EXAMPLE_CHIPS, INPUT_MAX, isCrisis, MY_OTT_CHOICES, NO_MORE, OTTS, PRIVACY, readEmotion, type Candidate, type DirectionKind, type ErrorKind, type FailKind, type InputErrorKind, type OttId } from "@/data/v1";
 
 // ── 보여 주고 고르게 하는 흐름(flow="show", 2026-11-27 태오 제안 시안) ──
 // 방향을 먼저 묻지 않는다. 문장에서 읽은 방향으로 바로 1편을 보여 주고, 결과 화면에서
@@ -498,7 +499,10 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
                       )}
                     </div>
                   )}
-                  <p className="mt-1 text-center text-[11px] leading-relaxed text-ink-muted">입력한 문장은 추천을 위해 AI(OpenAI)로 보내지고, 우리 서버에는 저장하지 않아요.</p>
+                  <p className="mt-1 flex items-center justify-center gap-1.5 text-center text-[11px] leading-relaxed text-ink-muted">
+                    {PRIVACY.line}
+                    <InfoTip text={PRIVACY.tip} label={PRIVACY.label} side="top" align="end" />
+                  </p>
                 </div>
               </>
             )}
