@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { SENTENCE, copy, emotionOk, goToResult, input, mockApi, overflowsSideways, provider, recommendOk, rejects, retryCard, send, skipButton } from "./helpers";
 
 // 핵심 흐름: 입력 → 방향 → 결과 → 보러 가기 (개발 가이드 7절 "배포 전마다")
@@ -185,6 +185,57 @@ test.describe("고르는 과정 연출", () => {
     await expect(page.getByRole("heading", { name: "기생충" })).toBeVisible();
   });
 
+  // 최종 카드가 늘 오른쪽 아래에 있으면 두세 번 보고 나서 결과가 미리 보인다 (11/27 태오 시안).
+  // 자리 번호: 0 오른쪽 위 · 1 왼쪽 아래 · 2 가운데 · 3 왼쪽 위 · 4 오른쪽 아래 (app/components/Picking.tsx의 SLOTS)
+  test("최종으로 고를 카드의 자리가 추천마다 달라지고, 가운데에는 놓이지 않는다", async ({ page }) => {
+    const pickSlot = async () => Number(await page.locator("[data-pick-slot]").getAttribute("data-pick-slot"));
+    // 같은 영화가 연달아 와도(가짜 서버가 그렇다) 자리는 바뀌어야 한다. 여섯 번 받아 본다.
+    // 실제 서버처럼 추천마다 새 추천 ID가 오게, 응답을 매번 새로 만든다
+    await mockApi(page, { recommend: () => recommendOk() });
+    await page.goto("/");
+    await send(page);
+    await skipButton(page).click();
+
+    const slots: number[] = [];
+    for (let n = 0; n < 6; n++) {
+      await expect(page.getByRole("status").filter({ hasText: copy.picking.comparing(5) })).toBeVisible();
+      slots.push(await pickSlot());
+      await page.getByRole("button", { name: copy.picking.skip }).click();
+      await retryCard(page).click();
+    }
+
+    for (const slot of slots) expect([0, 1, 3, 4]).toContain(slot); // 가운데(2)가 아니다
+    for (let n = 1; n < slots.length; n++) expect(slots[n]).not.toBe(slots[n - 1]); // 연달아 같은 자리가 아니다
+    expect(new Set(slots).size).toBeGreaterThan(1);
+  });
+
+  test("최종으로 고를 카드의 자리가 영화에 따라 다르다", async ({ page }) => {
+    const ids = [496243, 508442, 372058, 567646, 448491, 150540, 129, 13];
+    await mockApi(page, { recommend: (_body, nth) => recommendOk({ id: ids[nth - 1], title: `영화 ${nth}` }) });
+    await page.goto("/");
+    await send(page);
+    await skipButton(page).click();
+
+    const slots: number[] = [];
+    for (let n = 0; n < ids.length; n++) {
+      await expect(page.getByRole("status").filter({ hasText: copy.picking.comparing(5) })).toBeVisible();
+      const slot = Number(await page.locator("[data-pick-slot]").getAttribute("data-pick-slot"));
+      slots.push(slot);
+      // 표시만 바뀐 게 아니라 화면에서도 그 귀퉁이에 떠 있다: 무대 가운데에서 어느 쪽에 있는지 잰다
+      const side = await page.locator("[data-pick-slot]").evaluate((card) => {
+        const c = card.getBoundingClientRect();
+        const stage = card.parentElement!.getBoundingClientRect();
+        return { right: c.left + c.width / 2 > stage.left + stage.width / 2, below: c.top + c.height / 2 > stage.top + stage.height / 2 };
+      });
+      expect(side).toEqual({ right: slot === 0 || slot === 4, below: slot === 1 || slot === 4 });
+      await page.getByRole("button", { name: copy.picking.skip }).click();
+      if (n < ids.length - 1) await retryCard(page).click();
+    }
+
+    expect(slots).not.toContain(2);
+    expect(new Set(slots).size).toBeGreaterThanOrEqual(3); // 네 귀퉁이 중 적어도 세 곳에 놓였다
+  });
+
   // 중-7: 뺀 이유를 읽을 시간을 주면서 연출이 길어져서, 기다리기 싫으면 바로 결과로 갈 수 있어야 한다
   test("연출 도중에 '결과 바로 볼게요'를 누르면 바로 결과로 넘어간다", async ({ page }) => {
     await mockApi(page);
@@ -214,5 +265,63 @@ test.describe("고르는 과정 연출", () => {
       expect(box.right).toBeLessThanOrEqual(320);
     }
     expect(await overflowsSideways(page)).toBe(false);
+  });
+});
+
+// 웹 배치 (11/30 태오 시안): 창이 높으면 내용이 위에 몰리고 아래가 비어서, 남는 높이의 절반 + 창 높이의 5%만큼 내린다.
+// 값은 app/components/home.css의 --home-shift에 있고, 오브 위의 빈 칸과 오브 뒤 빛 번짐이 같이 쓴다
+test.describe("웹에서 내용의 세로 위치", () => {
+  /** 오브 칸의 위쪽 자리와, 오브 중심·빛 번짐 중심의 높이 */
+  const place = (page: Page) =>
+    page.evaluate(() => {
+      const center = (el: Element) => {
+        const r = el.getBoundingClientRect();
+        return r.top + r.height / 2;
+      };
+      const orb = document.querySelector("main .w-40")!;
+      return { top: orb.getBoundingClientRect().top, orb: center(orb), glow: center(document.querySelector(".home-glow")!) };
+    });
+  const HEADER_AND_GAP = 68 + 36; // 헤더 높이 + 첫 화면의 오브 위 여백 (내리지 않았을 때 오브 칸의 자리)
+
+  test("창이 높으면 내용이 내려오고, 오브 뒤 빛 번짐도 같은 만큼 내려온다", async ({ page }) => {
+    await mockApi(page);
+    await page.setViewportSize({ width: 1440, height: 1100 });
+    await page.goto("/");
+    await expect(input(page)).toBeVisible();
+
+    const high = await place(page);
+    // (1100 - 800) ÷ 2 + 1100 × 5% = 205px
+    expect(Math.round(high.top)).toBe(HEADER_AND_GAP + 205);
+    expect(Math.abs(high.orb - high.glow)).toBeLessThanOrEqual(1); // 오브만 내려가고 빛이 위에 남으면 안 된다
+
+    // 창이 낮으면 내리지 않는다 (예전 배치 그대로)
+    await page.setViewportSize({ width: 1440, height: 700 });
+    const low = await place(page);
+    expect(Math.round(low.top)).toBe(HEADER_AND_GAP);
+    expect(Math.abs(low.orb - low.glow)).toBeLessThanOrEqual(1);
+    expect(await overflowsSideways(page)).toBe(false);
+  });
+
+  test("폰 배치에서는 창이 높아도 내리지 않는다", async ({ page }) => {
+    await mockApi(page);
+    await page.setViewportSize({ width: 390, height: 1100 });
+    await page.goto("/");
+    await expect(input(page)).toBeVisible();
+
+    const phone = await place(page);
+    expect(Math.round(phone.top)).toBe(HEADER_AND_GAP);
+    expect(Math.abs(phone.orb - phone.glow)).toBeLessThanOrEqual(1);
+  });
+
+  test("방향 고르기로 넘어가도 오브와 빛 번짐이 함께 있다", async ({ page }) => {
+    await mockApi(page);
+    await page.setViewportSize({ width: 1440, height: 1100 });
+    await page.goto("/");
+    await send(page);
+    await expect(skipButton(page)).toBeVisible();
+    await page.waitForTimeout(900); // 오브가 자리를 옮기는 시간(0.7초)
+
+    const next = await place(page);
+    expect(Math.abs(next.orb - next.glow)).toBeLessThanOrEqual(1);
   });
 });

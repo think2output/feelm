@@ -6,7 +6,8 @@ import type { Reject } from "@/types/api";
 import FeelCard from "./FeelCard";
 
 // 카드 다섯 장이 떠 있는 자리: 무대 가운데에서 떨어진 거리(px), 크기, 기울기. 크기와 기울기가 서로 달라 깊이감이 생긴다.
-// 마지막 자리(오른쪽 아래)에 최종으로 고를 카드가 놓인다. 처음부터 가운데에 두면 결과가 미리 보이기 때문이다.
+// 최종으로 고를 카드가 놓이는 자리는 영화마다 다르다(slotOrder). 예전에는 늘 오른쪽 아래여서 두세 번 보면 결과가 미리 보였다(11/27 태오 시안).
+// 가운데 자리(가장 큰 카드)에는 고를 카드를 두지 않는다. 처음부터 결과가 보이기 때문이다.
 // 회의(11/27): 모바일에서 카드가 작아 포스터가 잘 안 보여서 키웠다(폭 약 96~120px → 약 139~158px).
 // 좌표는 아래 무대(390×448) 기준이고, 들여다보며 커지고(×1.16) 둥실거려도(±9px) 무대 밖으로 나가지 않게 잡았다.
 const SLOTS = [
@@ -21,8 +22,40 @@ const SLOTS = [
 const STAGE_W = 390;
 const STAGE_H = 448;
 const STAGE_GAP = 8; // 화면 양옆에 남기는 여백
-const PICK_SLOT = SLOTS.length - 1; // 최종으로 고를 카드의 자리
 const MAX_REJECTS = SLOTS.length - 1; // 빠지는 후보는 많아야 네 장
+
+// 카드 순서(i)마다 놓일 자리 번호 (11/27 태오 시안). 빠지는 후보가 앞에 오고, 마지막이 최종으로 고를 카드다.
+// 고를 영화의 ID로 정해서 추천마다 자리가 달라진다. 무작위로 섞지 않아서 새로 고침한 뒤 같은 흐름을 밟으면 같은 자리가 나온다(시연·캡처·테스트가 흔들리지 않게).
+// 짚는 순서는 그대로라 "마지막까지 남은 카드가 추천"은 유지된다
+const CORNERS = [0, 1, 3, 4]; // 가운데(2번) 자리를 뺀 네 귀퉁이
+const hashId = (id: number) => {
+  const text = String(id);
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619) >>> 0;
+  return h;
+};
+// 바로 앞 고르는 과정에서 추천 카드가 놓였던 귀퉁이. "다른 영화 추천"으로 다시 고를 때 같은 자리가 연달아 나오지 않게 이 자리는 피한다
+// (귀퉁이가 넷뿐이라 그냥 두면 네 번에 한 번은 연달아 같은 자리가 된다).
+// 어느 추천의 자리였는지도 같이 기억한다. 개발 서버는 처음 그릴 때 이 계산을 두 번 부르는데, 같은 추천이면 정해 둔 자리를 그대로 돌려준다.
+// 이게 없으면 두 번째 호출이 "앞 자리 피하기"에 걸려 매번 같은 자리로 밀려난다 (11/30 로컬에서 늘 같은 자리로 나오던 원인)
+const lastPick = { recommendationId: "", slot: -1 };
+
+function slotOrder(movieId: number, rejectCount: number, recommendationId: string): number[] {
+  let h = hashId(movieId);
+  let pickSlot = CORNERS[h % CORNERS.length];
+  if (recommendationId === lastPick.recommendationId) pickSlot = lastPick.slot;
+  else if (pickSlot === lastPick.slot) pickSlot = CORNERS[(CORNERS.indexOf(pickSlot) + 1 + (h % 3)) % CORNERS.length];
+  lastPick.recommendationId = recommendationId;
+  lastPick.slot = pickSlot;
+  const rest = SLOTS.map((_, s) => s).filter((s) => s !== pickSlot);
+  // 나머지 자리도 같은 값으로 섞는다(작은 난수 생성기)
+  for (let i = rest.length - 1; i > 0; i--) {
+    h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0;
+    const j = h % (i + 1);
+    [rest[i], rest[j]] = [rest[j], rest[i]];
+  }
+  return [...rest.slice(0, rejectCount), pickSlot];
+}
 
 /**
  * 연출에 실제로 나오는 후보. 추천받은 영화는 서버가 미리 빼 주지만, 같은 영화가 두 장 떠 있지 않게 한 번 더 거른다.
@@ -70,6 +103,8 @@ const BURST_MS = ms(1000); // 확정 고리가 퍼지는 시간
 const REDUCED_MS = 1400; // 움직임 줄이기 설정에서는 떠다니는 장면을 건너뛰고 고른 한 장만 잠깐 보여 준다
 
 type Props = {
+  /** 이번 추천의 ID. 추천마다 최종 카드 자리를 한 번만 정하는 데 쓴다 */
+  recommendationId: string;
   /** 최종으로 고른 한 편 (서버 응답) */
   movieId: number;
   title: string;
@@ -85,7 +120,7 @@ const cardShadow = "shadow-[0_18px_40px_rgb(0_0_0/0.45)] transition-shadow motio
 // 남은 한 장이 가운데로 와서 커지며 확정된다. 뺀 이유를 읽을 시간을 주면서 후보 넉 장 기준 약 11.7초에서 약 18~25초로 늘었다.
 // 그래서 아래에 건너뛰기를 두어, 기다리기 싫은 사람은 언제든 결과로 넘어갈 수 있다.
 // 빠지는 후보는 서버가 추천 응답(rejects)에 담아 준 영화다. 넉 장보다 적으면 그만큼 짧게 끝나고, 한 장도 없으면 연출을 건너뛴다.
-export default function Picking({ movieId, title, posterPath, rejects, onDone }: Props) {
+export default function Picking({ recommendationId, movieId, title, posterPath, rejects, onDone }: Props) {
   const [focus, setFocus] = useState(-1); // 지금 들여다보는 카드
   const [out, setOut] = useState(0); // 빠진 카드 수 (앞에서부터)
   const [stage, setStage] = useState<"floating" | "moving" | "chosen">("floating");
@@ -93,6 +128,8 @@ export default function Picking({ movieId, title, posterPath, rejects, onDone }:
   const list = useMemo(() => shownRejects(rejects, movieId), [rejects, movieId]);
   const count = list.length;
   const total = count + 1;
+  // 처음 그릴 때 한 번만 정한다(연출 중에 카드가 자리를 옮기지 않게). 추천마다 key가 달라 새로 그려지므로 그때 다시 정해진다
+  const [slots] = useState(() => slotOrder(movieId, count, recommendationId));
 
   // 무대가 들어갈 자리를 재서 줄일 비율을 정한다(넓으면 1, 360px 폰이면 약 0.88)
   const boxRef = useRef<HTMLDivElement>(null);
@@ -167,10 +204,10 @@ export default function Picking({ movieId, title, posterPath, rejects, onDone }:
           무대는 자리 좌표가 390×448 기준이라 크기를 고정하고, 자리보다 크면 통째로 줄인다(fit) */}
       <div ref={boxRef} aria-hidden className="relative -mx-4 mt-2 max-h-[448px] min-h-[300px] w-[calc(100%+2rem)] flex-1">
         <div className="absolute left-1/2 top-1/2" style={{ width: STAGE_W, height: STAGE_H, transform: `translate(-50%, -50%) scale(${fit})` }}>
-        {SLOTS.map((slot, i) => {
-          const isPick = i === PICK_SLOT;
+        {slots.map((slotIndex, i) => {
+          const slot = SLOTS[slotIndex];
+          const isPick = i === count; // 마지막 카드가 최종으로 고를 카드
           const reject = isPick ? undefined : list[i];
-          if (!isPick && !reject) return null;
           const gone = i < out;
           const focused = i === focus && !gone;
           // 방금 빠지기 시작한 카드. 다 사라질 때까지 앞에 둔다.
@@ -188,6 +225,8 @@ export default function Picking({ movieId, title, posterPath, rejects, onDone }:
           return (
             <div
               key={i}
+              // 테스트가 최종 카드의 자리 번호를 읽는 표시 (tests/core.spec.ts)
+              data-pick-slot={isPick ? slotIndex : undefined}
               className="absolute left-1/2 top-1/2 transition-[transform,opacity,filter] motion-reduce:transition-none"
               style={{
                 transform: `translate(-50%, -50%) translate(${x}px, ${y}px) rotate(${rotate}deg) scale(${scale})`,
