@@ -849,6 +849,7 @@ export default function HomeShell() {
           {phase === "picking" && result && (
             <Picking
               key={result.recommendation_id}
+              recommendationId={result.recommendation_id}
               movieId={result.movie.id}
               title={result.movie.title}
               posterPath={result.movie.poster_path}

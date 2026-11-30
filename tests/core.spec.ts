@@ -183,6 +183,57 @@ test.describe("고르는 과정 연출", () => {
     await expect(page.getByRole("heading", { name: "기생충" })).toBeVisible();
   });
 
+  // 최종 카드가 늘 오른쪽 아래에 있으면 두세 번 보고 나서 결과가 미리 보인다 (11/27 태오 시안).
+  // 자리 번호: 0 오른쪽 위 · 1 왼쪽 아래 · 2 가운데 · 3 왼쪽 위 · 4 오른쪽 아래 (app/components/Picking.tsx의 SLOTS)
+  test("최종으로 고를 카드의 자리가 추천마다 달라지고, 가운데에는 놓이지 않는다", async ({ page }) => {
+    const pickSlot = async () => Number(await page.locator("[data-pick-slot]").getAttribute("data-pick-slot"));
+    // 같은 영화가 연달아 와도(가짜 서버가 그렇다) 자리는 바뀌어야 한다. 여섯 번 받아 본다.
+    // 실제 서버처럼 추천마다 새 추천 ID가 오게, 응답을 매번 새로 만든다
+    await mockApi(page, { recommend: () => recommendOk() });
+    await page.goto("/");
+    await send(page);
+    await skipButton(page).click();
+
+    const slots: number[] = [];
+    for (let n = 0; n < 6; n++) {
+      await expect(page.getByRole("status").filter({ hasText: copy.picking.comparing(5) })).toBeVisible();
+      slots.push(await pickSlot());
+      await page.getByRole("button", { name: copy.picking.skip }).click();
+      await retryCard(page).click();
+    }
+
+    for (const slot of slots) expect([0, 1, 3, 4]).toContain(slot); // 가운데(2)가 아니다
+    for (let n = 1; n < slots.length; n++) expect(slots[n]).not.toBe(slots[n - 1]); // 연달아 같은 자리가 아니다
+    expect(new Set(slots).size).toBeGreaterThan(1);
+  });
+
+  test("최종으로 고를 카드의 자리가 영화에 따라 다르다", async ({ page }) => {
+    const ids = [496243, 508442, 372058, 567646, 448491, 150540, 129, 13];
+    await mockApi(page, { recommend: (_body, nth) => recommendOk({ id: ids[nth - 1], title: `영화 ${nth}` }) });
+    await page.goto("/");
+    await send(page);
+    await skipButton(page).click();
+
+    const slots: number[] = [];
+    for (let n = 0; n < ids.length; n++) {
+      await expect(page.getByRole("status").filter({ hasText: copy.picking.comparing(5) })).toBeVisible();
+      const slot = Number(await page.locator("[data-pick-slot]").getAttribute("data-pick-slot"));
+      slots.push(slot);
+      // 표시만 바뀐 게 아니라 화면에서도 그 귀퉁이에 떠 있다: 무대 가운데에서 어느 쪽에 있는지 잰다
+      const side = await page.locator("[data-pick-slot]").evaluate((card) => {
+        const c = card.getBoundingClientRect();
+        const stage = card.parentElement!.getBoundingClientRect();
+        return { right: c.left + c.width / 2 > stage.left + stage.width / 2, below: c.top + c.height / 2 > stage.top + stage.height / 2 };
+      });
+      expect(side).toEqual({ right: slot === 0 || slot === 4, below: slot === 1 || slot === 4 });
+      await page.getByRole("button", { name: copy.picking.skip }).click();
+      if (n < ids.length - 1) await retryCard(page).click();
+    }
+
+    expect(slots).not.toContain(2);
+    expect(new Set(slots).size).toBeGreaterThanOrEqual(3); // 네 귀퉁이 중 적어도 세 곳에 놓였다
+  });
+
   // 중-7: 뺀 이유를 읽을 시간을 주면서 연출이 길어져서, 기다리기 싫으면 바로 결과로 갈 수 있어야 한다
   test("연출 도중에 '결과 바로 볼게요'를 누르면 바로 결과로 넘어간다", async ({ page }) => {
     await mockApi(page);
