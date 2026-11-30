@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { SENTENCE, copy, emotionOk, goToResult, input, mockApi, overflowsSideways, provider, recommendOk, rejects, retryCard, send, skipButton } from "./helpers";
 
 // 핵심 흐름: 입력 → 방향 → 결과 → 보러 가기 (개발 가이드 7절 "배포 전마다")
@@ -265,5 +265,63 @@ test.describe("고르는 과정 연출", () => {
       expect(box.right).toBeLessThanOrEqual(320);
     }
     expect(await overflowsSideways(page)).toBe(false);
+  });
+});
+
+// 웹 배치 (11/30 태오 시안): 창이 높으면 내용이 위에 몰리고 아래가 비어서, 남는 높이의 절반 + 창 높이의 5%만큼 내린다.
+// 값은 app/components/home.css의 --home-shift에 있고, 오브 위의 빈 칸과 오브 뒤 빛 번짐이 같이 쓴다
+test.describe("웹에서 내용의 세로 위치", () => {
+  /** 오브 칸의 위쪽 자리와, 오브 중심·빛 번짐 중심의 높이 */
+  const place = (page: Page) =>
+    page.evaluate(() => {
+      const center = (el: Element) => {
+        const r = el.getBoundingClientRect();
+        return r.top + r.height / 2;
+      };
+      const orb = document.querySelector("main .w-40")!;
+      return { top: orb.getBoundingClientRect().top, orb: center(orb), glow: center(document.querySelector(".home-glow")!) };
+    });
+  const HEADER_AND_GAP = 68 + 36; // 헤더 높이 + 첫 화면의 오브 위 여백 (내리지 않았을 때 오브 칸의 자리)
+
+  test("창이 높으면 내용이 내려오고, 오브 뒤 빛 번짐도 같은 만큼 내려온다", async ({ page }) => {
+    await mockApi(page);
+    await page.setViewportSize({ width: 1440, height: 1100 });
+    await page.goto("/");
+    await expect(input(page)).toBeVisible();
+
+    const high = await place(page);
+    // (1100 - 800) ÷ 2 + 1100 × 5% = 205px
+    expect(Math.round(high.top)).toBe(HEADER_AND_GAP + 205);
+    expect(Math.abs(high.orb - high.glow)).toBeLessThanOrEqual(1); // 오브만 내려가고 빛이 위에 남으면 안 된다
+
+    // 창이 낮으면 내리지 않는다 (예전 배치 그대로)
+    await page.setViewportSize({ width: 1440, height: 700 });
+    const low = await place(page);
+    expect(Math.round(low.top)).toBe(HEADER_AND_GAP);
+    expect(Math.abs(low.orb - low.glow)).toBeLessThanOrEqual(1);
+    expect(await overflowsSideways(page)).toBe(false);
+  });
+
+  test("폰 배치에서는 창이 높아도 내리지 않는다", async ({ page }) => {
+    await mockApi(page);
+    await page.setViewportSize({ width: 390, height: 1100 });
+    await page.goto("/");
+    await expect(input(page)).toBeVisible();
+
+    const phone = await place(page);
+    expect(Math.round(phone.top)).toBe(HEADER_AND_GAP);
+    expect(Math.abs(phone.orb - phone.glow)).toBeLessThanOrEqual(1);
+  });
+
+  test("방향 고르기로 넘어가도 오브와 빛 번짐이 함께 있다", async ({ page }) => {
+    await mockApi(page);
+    await page.setViewportSize({ width: 1440, height: 1100 });
+    await page.goto("/");
+    await send(page);
+    await expect(skipButton(page)).toBeVisible();
+    await page.waitForTimeout(900); // 오브가 자리를 옮기는 시간(0.7초)
+
+    const next = await place(page);
+    expect(Math.abs(next.orb - next.glow)).toBeLessThanOrEqual(1);
   });
 });
