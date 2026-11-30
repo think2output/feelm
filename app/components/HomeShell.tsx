@@ -546,14 +546,16 @@ export default function HomeShell() {
   const orbTop = phase === "input" ? 36 : 12;
 
   return (
-    <div className="relative flex h-dvh w-full flex-col overflow-clip bg-bg">
+    // home-root(home.css): 화면 높이를 채우고, 웹에서 창이 높을 때 내용을 내리는 양과 첫 화면 간격을 정한다
+    <div className="home-root relative flex w-full flex-col overflow-clip bg-bg">
       {/* 오브 뒤의 빛 번짐. 스크롤 영역(main) 안에 두면 헤더 경계에서 잘리므로 바깥에 두고, 오브 중심을 따라 같은 시간·곡선으로 움직인다.
           하-6(QA 11/27 "빛 번짐을 지금보다 10% 줄이기"): 지름을 440px에서 396px로 줄였다 */}
       {phase !== "result" && (
       <span
         aria-hidden
         className={`home-glow pointer-events-none absolute left-1/2 size-[396px] rounded-full transition-[top,transform] duration-700 ease-(--home-ease-linger) motion-reduce:transition-none`}
-        style={{ top: 68 + (big ? orbTop + 66 : 24), transform: `translate(-50%, -50%) scale(${big ? 1 : 0.5})` }}
+        // 내용을 내린 만큼(--home-shift) 빛 번짐도 같이 내린다. 빠뜨리면 오브만 내려가고 빛은 위에 남는다
+        style={{ top: `calc(${68 + (big ? orbTop + 66 : 24)}px + var(--home-shift, 0px))`, transform: `translate(-50%, -50%) scale(${big ? 1 : 0.5})` }}
       />
       )}
 
@@ -568,6 +570,14 @@ export default function HomeShell() {
 
       {/* 헤더 높이만큼 위 여백을 두고 화면 맨 위부터 차지한다. 스크롤해 올라간 내용은 로고 아래에서 선으로 잘리지 않고 서서히 사라진다 */}
       <main ref={scroller} className="no-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-clip pt-[68px] [mask-image:linear-gradient(to_bottom,transparent_0,transparent_16px,black_68px)]">
+        {/* 웹: 창이 높으면 내용이 위에 몰리고 아래가 텅 비어서(11/30 태오 시안), 남는 높이의 절반 + 창 높이의 5%만큼 내용을 내린다.
+            모든 단계가 같은 만큼 내려가므로 오브 자리는 단계가 바뀌어도 그대로다. 결과 화면은 내용이 길어서 덜 내린다.
+            내리는 양은 home.css의 --home-shift · --result-shift에 있다. 창이 낮으면 0이고, 폰 배치에서는 이 칸이 없다 */}
+        <div
+          aria-hidden
+          className="hidden shrink-0 transition-[height] duration-700 ease-(--home-ease-linger) motion-reduce:transition-none lg:block"
+          style={{ height: phase === "result" ? "var(--result-shift, 0px)" : "var(--home-shift, 0px)" }}
+        />
         {/* 오브: 한 개를 계속 써서, 화면이 바뀌어도 끊기지 않고 이어진다. 결과에서는 말 걸기 옆의 작은 오브가 대신한다 (v1 시안) */}
         {phase !== "result" && (
         <div
@@ -598,8 +608,9 @@ export default function HomeShell() {
               {/* 글을 쓰지 않아도 되는 가장 쉬운 길. 누르면 그 문장이 바로 보내진다 */}
               {/* 웹(1024px~, 11/27 시안): 칩 묶음 폭을 좁혀 3개 + 2개 두 줄로 가운데 모은다. 폰은 그대로다.
                   시안 값은 414px인데, Pretendard가 깔리지 않은 컴퓨터에서는 글자가 조금 넓어 첫 줄 세 개가 415px이 되어 2 + 2 + 1로 깨진다.
-                  그래서 여유를 둬 440px로 잡는다. 네 번째 칩까지 들어가려면 520px이 넘어야 해서 3 + 2는 그대로 유지된다 */}
-              <ul aria-label={copy.input.chipsLabel} className="mt-6 flex flex-wrap justify-center gap-2 px-4 lg:mx-auto lg:w-full lg:max-w-[440px] lg:px-0">
+                  그래서 여유를 둬 440px로 잡는다. 네 번째 칩까지 들어가려면 520px이 넘어야 해서 3 + 2는 그대로 유지된다.
+                  안내 문장과의 사이는 높이가 넉넉하면 54px (11/27 저녁 시안 "입력 · 펼침 · 1440"). 값은 home.css의 --home-gap-*에 있다 */}
+              <ul aria-label={copy.input.chipsLabel} className="mt-6 flex flex-wrap justify-center gap-2 px-4 lg:mx-auto lg:mt-(--home-gap-chips) lg:w-full lg:max-w-[440px] lg:px-0">
                 {copy.chips.map((c, i) => (
                   <li key={c.id} className="home-rise" style={delay(0.12 + i * 0.04)}>
                     <button
@@ -617,9 +628,11 @@ export default function HomeShell() {
               </ul>
 
               {/* 폰에서는 입력창이 화면 아래에 붙고, 넓은 화면에서는 칩 바로 아래에 온다 */}
-              {/* 웹: 칩 바로 아래 16px에 내 OTT 줄, 그 아래 8px에 입력창이 온다 */}
-              <div className="mt-auto flex flex-col gap-2 px-4 pb-5 pt-6 lg:mt-4 lg:pt-0">
-                <OttPicker value={myOtt} ready={ottReady} onChange={changeOtt} />
+              {/* 웹: 높이가 넉넉하면 칩 아래 36px에 내 OTT 줄, 그 아래 28px에 입력창이 온다 (11/27 저녁 시안). 낮은 화면은 16px · 8px, 폰은 그대로다 */}
+              <div className="mt-auto flex flex-col gap-2 px-4 pb-5 pt-6 lg:mt-(--home-gap-ott) lg:pt-0">
+                <div className="lg:mb-(--home-gap-input)">
+                  <OttPicker value={myOtt} ready={ottReady} onChange={changeOtt} />
+                </div>
                 <form
                   className="relative"
                   onSubmit={(e) => {
