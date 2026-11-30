@@ -11,6 +11,7 @@ import { nextRecIndex } from "@/lib/client/recIndex";
 import { DISLIKED_KEY, SEEN_KEY, addSeen, cleanSeen } from "@/lib/client/seen";
 import { useStored } from "@/lib/client/storage";
 import FaceIcon from "./FaceIcon";
+import FirstAsk, { softRise } from "./FirstAsk";
 import { homeDraftCopy } from "./homeDraftCopy";
 import InfoTip from "./InfoTip";
 import Orb, { type OrbState } from "./Orb";
@@ -23,9 +24,10 @@ import "./home.css";
 // input 입력 → reading 감정 읽는 중 → direction 방향 한 번 묻기 → (추천을 기다린다) → picking 고르는 과정 연출 → result 결과(1편)
 // emotionPick: 감정을 못 읽었을 때 사용자가 직접 고른다 (그다음 direction으로 이어진다)
 // finding: 다시 추천받기로 추천만 다시 기다릴 때
+// welcome: 내 OTT를 고른 적 없는 사람에게 input보다 먼저 나오는 질문 하나짜리 화면 (11/30 태오 비교 시안)
 // crisis: 힘든 마음이 느껴지는 글이면 영화보다 상담 안내가 먼저 나온다 / error: 오류
 // noMore: "다른 영화 추천"을 거듭 눌러 이 감정·방향으로 보여 줄 영화가 더 없을 때의 안내 (11/27 태오 시안)
-type Phase = "input" | "reading" | "emotionPick" | "direction" | "finding" | "picking" | "crisis" | "error" | "noMore" | "result";
+type Phase = "welcome" | "input" | "reading" | "emotionPick" | "direction" | "finding" | "picking" | "crisis" | "error" | "noMore" | "result";
 type Sent = { text: string; chipId?: string };
 // 서버가 읽은 감정. guess = AI가 문장에서 짐작한 방향(칩을 미리 강조), keywords = 문장 속 감정 단어(밑줄)
 type Read = { emotion: EmotionId; guess: DirectionId | null; keywords: string[] };
@@ -108,6 +110,18 @@ export default function HomeShell() {
   const [myOtt, setMyOtt, ottReady] = useStored<OttId[] | null>(MY_OTT_KEY, null);
   // 최근 추천받은 영화 (lib/client/seen.ts). 추천 요청에 실어 보내면 서버가 그 영화들을 빼고 고른다.
   // 저장된 값은 깨졌을 수 있어 한 번 걸러서 쓴다. 읽지 못하면 빈 목록이고, 추천은 그대로 된다.
+  // 질문 하나짜리 첫 화면: 저장된 값을 읽은 직후 한 번만 정한다. 고른 적이 없으면(null) 첫 화면보다 먼저 보여 준다.
+  // 그 화면에서 로고 칩을 누르면 myOtt가 바로 채워지므로, "지금 null인지"를 계속 보면 누르자마자 화면이 넘어가 버린다. 그래서 처음 한 번만 본다
+  const [firstChecked, setFirstChecked] = useState(false);
+  if (ottReady && !firstChecked) {
+    setFirstChecked(true);
+    if (myOtt === null) setPhase("welcome");
+  }
+  // 질문 화면에서 막 넘어온 첫 화면인지. 그때만 내용이 위에서부터 느긋하게 차례로 떠오른다(질문 화면과 같은 박자).
+  // 문장을 한 번 보낸 뒤에는 첫 화면으로 돌아와도 평소처럼 나온다
+  const [entering, setEntering] = useState(false);
+  // 첫 화면의 덩이(제목 0 · 안내 1 · 칩 2 · 아래 묶음 3)가 떠오르는 박자. normal = 평소의 지연(초)
+  const riseAt = (i: number, normal?: number) => (entering ? softRise(0.1 + i * 0.24) : normal === undefined ? undefined : delay(normal));
   const [storedSeen, saveSeen] = useStored<unknown>(SEEN_KEY, null);
   // 요청을 만드는 recommend는 useCallback이라 상태로 읽으면 옛 목록을 붙잡을 수 있다.
   // 그래서 ref에 두고, 저장할 때 바로 같이 바꾼다. 결과가 뜬 직후 "다른 영화 추천"을 눌러도 방금 본 영화가 빠진다
@@ -187,6 +201,7 @@ export default function HomeShell() {
       swap(() => {
         setSaid(sent.text);
         setDraft("");
+        setEntering(false);
         setSlow(false);
         setError(null);
         setRead(null);
@@ -373,6 +388,7 @@ export default function HomeShell() {
 
   // 처음 화면으로. 진행 중인 응답이 있더라도 더는 화면을 바꾸지 못하게 한다
   const reset = () => {
+    if (phase === "welcome") return; // 질문 화면이 곧 처음 화면이다. 로고를 눌러 질문을 건너뛰지 않게 한다
     seq.current++;
     inFlight.current = false; // 기다리던 응답은 버리므로, 바로 다시 보낼 수 있게 푼다
     shown.current = [];
@@ -424,7 +440,8 @@ export default function HomeShell() {
         setPending(null);
         setSlow(false);
         setError(null);
-        setPhase(depth === 0 ? "input" : depth === 1 ? "direction" : "result");
+        // 질문 화면에서 앞으로 가기를 눌렀다 돌아온 경우에는 질문 화면에 그대로 둔다
+        setPhase((now) => (depth === 0 ? (now === "welcome" ? "welcome" : "input") : depth === 1 ? "direction" : "result"));
       });
     };
     window.addEventListener("popstate", onPop);
@@ -543,11 +560,25 @@ export default function HomeShell() {
     setMyOtt(next);
   };
 
+  // 질문 하나짜리 첫 화면에서 로고 칩을 눌렀을 때. 저장과 GA(ott_select)는 첫 화면의 내 OTT 줄과 똑같이 한다
+  const toggleFirstOtt = (id: OttId) => {
+    const picked = myOtt ?? [];
+    changeOtt(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
+  };
+  // "다 골랐어요" · "상관없어요": 첫 화면으로 넘어간다. 하나도 누르지 않고 넘어가면 "상관없어요"(빈 목록)로 기억한다
+  const finishFirstAsk = () => {
+    if (myOtt === null) changeOtt([]);
+    swap(() => {
+      setEntering(true);
+      setPhase("input");
+    });
+  };
+
   // 고르는 과정에서는 오브가 작아져 위로 물러나고, 카드가 무대를 차지한다. 후보가 없어 연출을 건너뛸 때는 그대로 둔다
   const big = phase !== "picking" || !result?.rejects?.length;
   const thinking = phase === "reading" || phase === "finding" || phase === "picking" || pending !== null;
   const orbState: OrbState = thinking ? "thinking" : phase === "direction" || phase === "emotionPick" ? "speaking" : "idle";
-  const orbTop = phase === "input" ? 36 : 12;
+  const orbTop = phase === "input" || phase === "welcome" ? 36 : 12;
 
   return (
     // home-root(home.css): 화면 높이를 채우고, 웹에서 창이 높을 때 내용을 내리는 양과 첫 화면 간격을 정한다
@@ -599,13 +630,17 @@ export default function HomeShell() {
 
         {/* 단계마다 바뀌는 내용. 화면이 바뀔 때 먼저 흐려졌다가 새 내용으로 돌아온다 */}
         <div
-          className={`mx-auto flex w-full max-w-[560px] shrink-0 grow flex-col transition-opacity ease-(--home-ease-exit) motion-reduce:transition-none ${phase === "result" ? "lg:max-w-[880px]" : ""}`}
+          // 저장된 내 OTT를 읽기 전(ottReady 전)에는 내용을 숨겨 둔다. 처음 온 사람에게 첫 화면이 잠깐 보였다가 질문 화면으로 바뀌는 깜빡임을 막는다.
+          // 글자는 HTML에 그대로 있어서 검색엔진에는 읽힌다
+          className={`mx-auto flex w-full max-w-[560px] shrink-0 grow flex-col transition-opacity ease-(--home-ease-exit) motion-reduce:transition-none ${phase === "result" ? "lg:max-w-[880px]" : ""} ${ottReady ? "" : "invisible"}`}
           style={{ opacity: leaving ? 0 : 1, transitionDuration: `${LEAVE_MS}ms` }}
         >
+          {phase === "welcome" && <FirstAsk picked={myOtt ?? []} onToggle={toggleFirstOtt} onDone={finishFirstAsk} />}
+
           {phase === "input" && (
             <>
-              <h1 className={`home-rise mt-4 whitespace-pre-line px-8 text-center font-serif text-xl leading-7`}>{copy.input.title}</h1>
-              <p className={`home-rise mx-auto mt-3 max-w-[300px] px-2 text-center text-sm leading-5 text-ink-muted`} style={delay(0.06)}>
+              <h1 className={`home-rise mt-4 whitespace-pre-line px-8 text-center font-serif text-xl leading-7`} style={riseAt(0)}>{copy.input.title}</h1>
+              <p className={`home-rise mx-auto mt-3 max-w-[300px] px-2 text-center text-sm leading-5 text-ink-muted`} style={riseAt(1, 0.06)}>
                 {copy.input.guide}
               </p>
 
@@ -616,7 +651,7 @@ export default function HomeShell() {
                   안내 문장과의 사이는 높이가 넉넉하면 54px (11/27 저녁 시안 "입력 · 펼침 · 1440"). 값은 home.css의 --home-gap-*에 있다 */}
               <ul aria-label={copy.input.chipsLabel} className="mt-6 flex flex-wrap justify-center gap-2 px-4 lg:mx-auto lg:mt-(--home-gap-chips) lg:w-full lg:max-w-[440px] lg:px-0">
                 {copy.chips.map((c, i) => (
-                  <li key={c.id} className="home-rise" style={delay(0.12 + i * 0.04)}>
+                  <li key={c.id} className="home-rise" style={riseAt(2, 0.12 + i * 0.04)}>
                     <button
                       type="button"
                       onClick={() => {
@@ -633,7 +668,8 @@ export default function HomeShell() {
 
               {/* 폰에서는 입력창이 화면 아래에 붙고, 넓은 화면에서는 칩 바로 아래에 온다 */}
               {/* 웹: 높이가 넉넉하면 칩 아래 36px에 내 OTT 줄, 그 아래 28px에 입력창이 온다 (11/27 저녁 시안). 낮은 화면은 16px · 8px, 폰은 그대로다 */}
-              <div className="mt-auto flex flex-col gap-2 px-4 pb-5 pt-6 lg:mt-(--home-gap-ott) lg:pt-0">
+              {/* 질문 화면에서 막 넘어왔을 때만 이 묶음도 맨 마지막 차례로 떠오른다. 평소에는 가만히 있는다 */}
+              <div className={`mt-auto flex flex-col gap-2 px-4 pb-5 pt-6 lg:mt-(--home-gap-ott) lg:pt-0 ${entering ? "home-rise" : ""}`} style={riseAt(3)}>
                 <div className="lg:mb-(--home-gap-input)">
                   <OttPicker value={myOtt} ready={ottReady} onChange={changeOtt} />
                 </div>

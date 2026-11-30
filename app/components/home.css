@@ -51,8 +51,9 @@
   }
 }
 
+/* --rise-dur · --rise-ease로 더 느긋하게 떠오르게 할 수 있다(질문 하나짜리 첫 화면). 따로 주지 않으면 0.7초, 확 들어와 천천히 멈추는 곡선 */
 .home-rise {
-  animation: rise 0.7s var(--home-ease-linger) var(--rise-delay, 0s) both;
+  animation: rise var(--rise-dur, 0.7s) var(--rise-ease, var(--home-ease-linger)) var(--rise-delay, 0s) both;
 }
 
 /* 누르는 반응: 누르는 곳은 모두 같은 크기·같은 시간으로 살짝 눌린다 */

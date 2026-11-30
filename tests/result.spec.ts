@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { copy, goToResult, mockApi, overflowsSideways, provider, recommendOk, rejects, retryCard, send, skipButton } from "./helpers";
+import { copy, goToResult, mockApi, overflowsSideways, passFirstAsk, provider, recommendOk, rejects, retryCard, send, skipButton } from "./helpers";
 
 // 결과 화면: 값이 없을 때의 빈 칸 처리, 배지, 반응, 의견 남기기 (개발 가이드 7절 "빈 화면")
 const card = (page: import("@playwright/test").Page) => page.locator("article").first();
@@ -78,20 +78,21 @@ test.describe("내 OTT에 없는 영화 안내", () => {
   async function goWithNetflix(page: import("@playwright/test").Page) {
     await page.goto("/");
     await page.getByRole("button", { name: copy.ott.names.netflix }).click();
+    await passFirstAsk(page);
     await send(page);
     await skipButton(page).click();
     await retryCard(page).waitFor();
   }
 
   test("내 OTT를 골랐는데 다른 OTT의 영화가 오면, 어디서 볼 수 있는지 안내한다", async ({ page }) => {
-    await mockApi(page, { recommend: recommendOk({ providers: [provider("wavve"), provider("watcha")] }, meta(false)) });
+    await mockApi(page, { recommend: recommendOk({ providers: [provider("wavve"), provider("watcha")] }, meta(false)) }, { firstVisit: true });
     await goWithNetflix(page);
     await expect(notice(page, `${copy.ott.names.wavve}·${copy.ott.names.watcha}`)).toBeVisible();
     expect(await overflowsSideways(page)).toBe(false);
   });
 
   test("추천받은 영화가 내 OTT에 있으면 안내하지 않는다", async ({ page }) => {
-    await mockApi(page, { recommend: recommendOk({ providers: [provider("netflix", { is_my_ott: true })] }, meta(true)) });
+    await mockApi(page, { recommend: recommendOk({ providers: [provider("netflix", { is_my_ott: true })] }, meta(true)) }, { firstVisit: true });
     await goWithNetflix(page);
     await expect(notice(page, copy.ott.names.netflix)).toHaveCount(0);
   });
