@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { homeDraftCopy as draft } from "../app/components/homeDraftCopy";
 import { copy, input, mockApi, overflowsSideways, skipButton } from "./helpers";
 
 // 입력 안정성: 빈 입력, 300자 초과 (개발 가이드 7절 "안정성 체크")
@@ -70,7 +69,7 @@ test.describe("입력", () => {
 });
 
 // 입력창 안의 예시 문장 (11/30 태오 시안): "예) …" 문장이 일곱 개 돌아가며 굴러 바뀐다.
-// 진짜 placeholder가 아니라 입력창 위에 얹은 글자다. 예시 문장은 아직 임시 파일에 있다(app/components/homeDraftCopy.ts)
+// 진짜 placeholder가 아니라 입력창 위에 얹은 글자다. 문장은 content/copy.ts의 input.hints에 있다
 test.describe("입력창 예시 문장", () => {
   const hint = (page: Page) => page.locator("[data-rolling-hint]");
   const current = (page: Page) => hint(page).locator("[data-current]");
@@ -79,11 +78,11 @@ test.describe("입력창 예시 문장", () => {
     await mockApi(page);
     await page.goto("/");
 
-    await expect(hint(page)).toContainText(draft.hintPrefix);
-    await expect(current(page)).toHaveText(draft.hints[0]);
+    await expect(hint(page)).toContainText(copy.input.hintPrefix);
+    await expect(current(page)).toHaveText(copy.input.hints[0]);
     await expect(input(page)).not.toHaveAttribute("placeholder"); // 진짜 placeholder는 쓰지 않는다(두 글자가 겹쳐 보인다)
     // 3.2초마다 다음 문장으로 넘어간다
-    await expect(current(page)).toHaveText(draft.hints[1]);
+    await expect(current(page)).toHaveText(copy.input.hints[1]);
     expect(await overflowsSideways(page)).toBe(false);
   });
 

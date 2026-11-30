@@ -12,7 +12,6 @@ import { DISLIKED_KEY, SEEN_KEY, addSeen, cleanSeen } from "@/lib/client/seen";
 import { useStored } from "@/lib/client/storage";
 import FaceIcon from "./FaceIcon";
 import FirstAsk, { softRise } from "./FirstAsk";
-import { homeDraftCopy } from "./homeDraftCopy";
 import InfoTip from "./InfoTip";
 import Orb, { type OrbState } from "./Orb";
 import OttPicker from "./OttPicker";
@@ -702,7 +701,7 @@ export default function HomeShell() {
                     />
                     {/* 예시 문장 (11/30 태오 시안): 아직 아무것도 안 썼을 때만 보인다. 일곱 문장이 돌아가며 굴러 바뀌고, 입력창에 들어가 있는 동안에는 멈춘다.
                         진짜 placeholder가 아니라 입력창 위에 얹은 글자다. 글자를 쓰면 placeholder처럼 바로 사라진다(칠 때마다 보는 곳이라 움직임을 넣지 않는다) */}
-                    {!draft && <RollingHint prefix={homeDraftCopy.hintPrefix} items={homeDraftCopy.hints} paused={inputFocused} />}
+                    {!draft && <RollingHint prefix={copy.input.hintPrefix} items={copy.input.hints} paused={inputFocused} />}
                   </label>
                   <button
                     type="submit"
