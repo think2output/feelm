@@ -150,11 +150,17 @@ export type RecommendRequest = {
   // seen과 따로 두는 이유: 보관 편수가 다르고(20편/50편), 싫어요로 뺀 수(excluded_count)를 따로 세야 해서.
   // 화면이 seen과 같은 방식으로 localStorage에 기억해 두었다가 보냄. 없거나 빈 배열이면 빼지 않음
   disliked?: SeenMovie[];
+  // 같은 문장으로 "다른 영화 추천"을 누르는 동안 화면에 지나간 영화(추천 1편 + rejects, 최근 것부터 최대 100편).
+  // 서버가 추천 1편과 rejects 모두에서 뺀다. 저장하지 않고 이번 문장 동안만 들고 있다가 보낸다(새 문장이면 비움).
+  // seen과 따로 두는 이유: 회차마다 5편씩 쌓여 seen(20편)에 넣으면 4회차에 꽉 차고 예전 추천이 밀려나서.
+  // 없거나 빈 배열이면 빼지 않음
+  shown?: SeenMovie[];
 };
 
 export type SeenMovie = { id: number; title: string }; // id: TMDB 영화 ID(movie.id), title: 한국어 제목(movie.title)
 export const MAX_SEEN = 20;
 export const MAX_DISLIKED = 50;
+export const MAX_SHOWN = 100;
 
 // ── ② 추천 응답 ───────────────────────────────────────────
 export type RecommendSuccess = {
@@ -191,7 +197,13 @@ export type Reject = {
   reason: string;              // 이번에 뺀 이유 (AI 문장)
 };
 
-export type RecommendResponse = RecommendSuccess | ErrorResponse;
+// 추천에만 있는 결과 'no_more' (200): 이 감정·방향·OTT로 보여 줄 영화를 다 보여 줌.
+// seen·shown을 빼기 전에는 후보가 충분했는데 빼고 나니 모자랄 때만 보낸다. 처음부터 후보가 적은 조합은 평소처럼 추천한다.
+// shown이 없거나 비어 있으면(그 문장의 첫 추천) seen 때문에 모자라도 no_more를 보내지 않고 평소처럼 추천한다(민주 11/29).
+// ApiError(모든 API 공통)에 넣지 않은 이유: 감정 읽기에는 없는 결과이고, 오류 문구 표(content/copy.ts)가 ApiError마다
+// 문구를 요구해서 넣으면 이 파일만 바꾸는 PR로는 build가 깨진다. 화면은 오류 화면 대신 "다 보여 드렸어요" 안내를 띄운다
+export type RecommendError = ApiError | 'no_more';
+export type RecommendResponse = RecommendSuccess | ErrorResponse | { ok: false; error: 'no_more' };
 
 // ── 서버 깨우기: GET /api/warm ────────────────────────────
 // 첫 화면이 열릴 때 1번 부름. 응답은 기다리지 않아도 됨.
