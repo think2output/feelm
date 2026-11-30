@@ -9,6 +9,36 @@
   --home-ease-exit: cubic-bezier(0.8, 0, 0.8, 0);
 }
 
+/* 화면 전체 틀 (HomeShell의 맨 바깥). 폰 배치(1024px 미만)는 바뀌지 않는다: 내림 0, 간격 그대로.
+   --home-shift: 웹(1024px~)에서 창이 높을 때 내용을 아래로 내리는 양 (11/30 태오 시안의 값 그대로).
+     남는 높이의 절반 + 창 높이의 5%. 가운데보다 살짝 아래에 놓인다. 창이 낮으면(약 730px 아래) 0이다.
+     오브 위의 빈 칸과 오브 뒤 빛 번짐이 같은 값을 쓴다(HomeShell.tsx). 한쪽만 내리면 오브와 빛이 어긋난다.
+   --result-shift: 결과 화면은 내용이 길어서 덜 내린다.
+   --home-gap-*: 웹 첫 화면의 간격. 높이가 넉넉하면(787px~) 11/27 저녁 시안 값(54 · 36 · 28px)을 쓰고,
+     낮은 화면(작은 노트북, 브라우저를 확대했을 때)에서는 스크롤이 생기지 않게 좁은 값(24 · 16 · 8px)을 쓴다 */
+.home-root {
+  --home-shift: 0px;
+  --result-shift: 0px;
+  --home-gap-chips: 24px; /* 안내 문장 ↔ 예시 칩 */
+  --home-gap-ott: 16px; /* 예시 칩 ↔ 내 OTT 줄 */
+  --home-gap-input: 0px; /* 내 OTT 줄 ↔ 입력창에 더하는 간격 (기본 8px에 더한다) */
+  height: 100dvh;
+}
+
+@media (min-width: 1024px) {
+  .home-root {
+    --home-shift: clamp(0px, calc((100dvh - 800px) * 0.5 + 5dvh), 360px);
+    --result-shift: clamp(0px, calc((100dvh - 1000px) * 0.5), 200px);
+  }
+}
+@media (min-width: 1024px) and (min-height: 787px) {
+  .home-root {
+    --home-gap-chips: 54px;
+    --home-gap-ott: 36px;
+    --home-gap-input: 20px;
+  }
+}
+
 /* 떠오름: 내용이 아래에서 올라오며 나타난다. 순서는 --rise-delay로 준다 */
 @keyframes rise {
   from {
