@@ -216,7 +216,8 @@
 }
 
 .rise {
-  animation: rise 0.7s var(--ease-linger) var(--rise-delay, 0s) both;
+  /* --rise-dur · --rise-ease로 더 느긋하게 떠오르게 할 수 있다(첫 질문 화면). 따로 주지 않으면 0.7초, 확 들어와 천천히 멈추는 곡선 */
+  animation: rise var(--rise-dur, 0.7s) var(--rise-ease, var(--ease-linger)) var(--rise-delay, 0s) both;
 }
 
 /* 내 OTT 줄이 접힌 직후: 튀지 않고 조용히 제자리에 놓인다 (11/28) */
@@ -235,6 +236,19 @@
   animation: settle 0.22s var(--ease-linger) both;
 }
 
+/* v1 웹 배치: 창이 높을 때 홈의 내용을 아래로 내리는 양 (11/30).
+   남는 높이의 절반 + 창 높이의 5%. 오브와 내용(V1App의 빈 칸)과 오브 뒤 빛 번짐이 같은 값을 쓴다.
+   결과 화면은 내용이 길어서 덜 내린다. 1024px 아래(폰 배치)에서는 0 */
+.v1-web {
+  --home-shift: 0px;
+  --result-shift: 0px;
+}
+@media (min-width: 1024px) {
+  .v1-web {
+    --home-shift: clamp(0px, calc((100dvh - 800px) * 0.5 + 5dvh), 360px);
+    --result-shift: clamp(0px, calc((100dvh - 1000px) * 0.5), 200px);
+  }
+}
 .no-scrollbar {
   scrollbar-width: none;
 }

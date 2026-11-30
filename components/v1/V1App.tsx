@@ -14,10 +14,12 @@ import SavedView from "@/components/theme/SavedView";
 import ThemeView from "@/components/theme/ThemeView";
 import FaceIcon from "@/components/v1/FaceIcon";
 import FeedbackForm from "@/components/v1/FeedbackForm";
+import FirstAsk, { SOFT_RISE } from "@/components/v1/FirstAsk";
 import InfoTip from "@/components/v1/InfoTip";
+import RollingHint from "@/components/v1/RollingHint";
 import { SafariBar, StatusBar } from "@/components/v1/DeviceChrome";
 import { useSaved } from "@/lib/useSaved";
-import { candidatesFor, CRISIS, DIRECTION_KIND, ERRORS, EXAMPLE_CHIPS, INPUT_MAX, isCrisis, MY_OTT_CHOICES, NO_MORE, OTTS, PRIVACY, readEmotion, type Candidate, type DirectionKind, type ErrorKind, type FailKind, type InputErrorKind, type OttId } from "@/data/v1";
+import { candidatesFor, CRISIS, DIRECTION_KIND, ERRORS, EXAMPLE_CHIPS, INPUT_HINTS, INPUT_MAX, isCrisis, MY_OTT_CHOICES, NO_MORE, OTTS, PRIVACY, readEmotion, type Candidate, type DirectionKind, type ErrorKind, type FailKind, type InputErrorKind, type OttId } from "@/data/v1";
 
 // 메뉴(폰 하단 메뉴 · 웹 옆 메뉴)를 켤지. 2026-11-30 태오: 지금은 핵심 기능(한 줄 → 딱 1편)에 집중하느라 랭킹·테마·찜·내 정보는 꺼 둔다.
 // 화면과 코드는 그대로 두었으니 true로 바꾸면 다시 나온다. 꺼져 있는 동안 웹에서는 옆 메뉴의 로고 대신 왼쪽 위 로고가 보인다
@@ -55,7 +57,7 @@ function nextGroup(emotionId: string, dir: string, shown: string[], shorterThan?
 // finding: 배포 사이트에서 방향을 고른 뒤 AI가 답할 때까지 방향 화면에 "어울리는 영화를 찾고 있어요…"가 뜨는 단계(2026-11-27 맞춤)
 // "보고 나니 어때요?" 후기 화면은 팀과 다시 정하기로 해서 뺐다(2026-11-25)
 // error: 고르는 과정에서 실패했을 때(느림 · AI가 길을 잃음 · 연결 끊김)
-type Phase = "input" | "crisis" | "error" | "nomore" | "reading" | "direction" | "finding" | "picking" | "result";
+type Phase = "welcome" | "input" | "crisis" | "error" | "nomore" | "reading" | "direction" | "finding" | "picking" | "result";
 
 const READING_MS = 1500;
 // 시안에서 AI를 기다리는 척하는 시간. 배포 사이트의 실제 대기(보내고 결과까지 10초 안팎, QA 중-3)에 가깝게 6초로 둔다
@@ -79,7 +81,9 @@ const INPUT_ERRORS: ErrorKind[] = ["invalid_input", "too_long", "rate_limited", 
 
 // demo: 상태 화면 모음(/states)에서 오류 상태 하나를 처음부터 띄울 때 쓴다. 평소 화면에서는 넘기지 않는다
 // flow: "ask"(지금 흐름, 방향을 먼저 묻는다) · "show"(방향을 묻지 않고 바로 보여 준 뒤 결과에서 좁혀 간다)
-export default function V1App({ web = false, demo, flow = "ask" }: { web?: boolean; demo?: ErrorKind; flow?: "ask" | "show" }) {
+// first: 비교 시안(/v1/first). 홈보다 먼저 "어디서 보세요?" 한 가지만 묻는 첫 화면을 보여 준다.
+//   실제로는 내 OTT를 한 번도 고른 적 없는 사람에게만 나와야 한다. 시안은 검토하기 쉽게 이 주소로 들어올 때마다 보여 준다
+export default function V1App({ web = false, demo, flow = "ask", first = false }: { web?: boolean; demo?: ErrorKind; flow?: "ask" | "show"; first?: boolean }) {
   const showFlow = flow === "show";
   const demoInput = demo && INPUT_ERRORS.includes(demo) ? (demo as InputErrorKind) : null;
   const demoFail = demo === "timeout" || demo === "ai_invalid" || demo === "network" ? demo : null;
@@ -87,13 +91,19 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
   const w = (classes: string) => (web ? classes : "");
   const [tab, setTab] = useState<Tab>("home");
   const { saved, hydrated, isSaved, toggleSave } = useSaved();
-  const [phase, setPhase] = useState<Phase>(demoFail ? "error" : demo === "no_provider" ? "result" : "input");
+  const [phase, setPhase] = useState<Phase>(demoFail ? "error" : demo === "no_provider" ? "result" : first && !demo ? "welcome" : "input");
   const [inputError, setInputError] = useState<InputErrorKind | null>(demoInput); // 입력창 아래에 뜨는 안내
   const [failKind, setFailKind] = useState<FailKind>(demoFail ?? "timeout");
   const [noOtt, setNoOtt] = useState(demo === "no_provider");
   // 내 OTT: 비어 있으면 "상관없어요". 고른 곳은 결과의 보러 가기에서 맨 앞에 오고 "내 OTT"로 읽힌다
   const [myOtts, setMyOtts] = useState<OttId[]>([]);
   const [ottOpen, setOttOpen] = useState(false);
+  const [inputFocused, setInputFocused] = useState(false); // 입력창에 들어가 있으면 예시 문장이 멈춘다
+  // 첫 질문 화면에서 막 넘어온 홈인지(11/30 태오). 그때만 홈의 내용이 가만히 뜨지 않고 위에서부터 차례로 떠오른다.
+  // 평소 홈(처음 화면, 로고로 돌아왔을 때)은 예전처럼 바로 보인다
+  const [entering, setEntering] = useState(false);
+  const enter = (_i: number) => (entering ? "rise" : "");
+  const enterStyle = (i: number) => (entering ? ({ "--rise-delay": `${(0.1 + i * 0.24).toFixed(2)}s`, "--rise-dur": SOFT_RISE.dur, "--rise-ease": SOFT_RISE.ease } as React.CSSProperties) : undefined);
   // 닫힐 때 움직임(11/28 태오): 칩 줄이 살짝 올라가며 사라지고(0.165초, 나갈 때 곡선 ease-exit), 그사이 자리가 천천히 출발해 속도를 냈다가 부드럽게 멈추며 한 줄 높이로 줄어든다(0.33초).
   // 접힌 줄은 튀지 않고 조용히 떠오른다(0.22초, globals.css의 settle). 처음 값보다 10% 느리게 했다
   const [ottClosing, setOttClosing] = useState(false);
@@ -214,6 +224,7 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
       setDraft("");
       setRound(0);
       setSwapId(null);
+      setEntering(false); // 한 번 떠오른 뒤에는 홈으로 돌아와도 다시 떠오르지 않는다
       // 위기 표현이면 영화보다 상담 안내가 먼저다. "영화 추천 계속 볼게요"를 누르면 평소 흐름으로 이어진다
       if (isCrisis(value)) setPhase("crisis");
       else startReading(value);
@@ -303,12 +314,12 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
     } else swap(clear);
   };
 
-  const big = phase === "input" || phase === "crisis" || phase === "error" || phase === "nomore" || phase === "reading" || phase === "direction" || phase === "finding";
+  const big = phase === "welcome" || phase === "input" || phase === "crisis" || phase === "error" || phase === "nomore" || phase === "reading" || phase === "direction" || phase === "finding";
   const orbState: OrbState = phase === "reading" || phase === "finding" || phase === "picking" ? "thinking" : phase === "direction" ? "speaking" : "idle";
 
   return (
     <div className={`grid min-h-dvh grid-cols-[minmax(0,1fr)] place-items-center bg-surface sm:py-6 ${w("lg:py-0")}`}>
-      <div className={`relative flex h-dvh w-full min-w-0 flex-col overflow-clip bg-bg sm:h-[844px] sm:max-h-[calc(100dvh-48px)] sm:w-[390px] sm:rounded-3xl sm:ring-1 sm:ring-line ${w("lg:h-dvh lg:max-h-none lg:w-full lg:flex-row lg:rounded-none lg:ring-0")}`}>
+      <div className={`${web ? "v1-web " : ""}relative flex h-dvh w-full min-w-0 flex-col overflow-clip bg-bg sm:h-[844px] sm:max-h-[calc(100dvh-48px)] sm:w-[390px] sm:rounded-3xl sm:ring-1 sm:ring-line ${w("lg:h-dvh lg:max-h-none lg:w-full lg:flex-row lg:rounded-none lg:ring-0")}`}>
         {NAV_ON && web && <SideNav tab={tab} onTab={setTab} savedDot={saved.length > 0} onLogo={reset} />}
 
         {/* 폰 틀로 볼 때만(640px 이상, 웹 배치 전까지) 위에 iPhone 상태 바를 둔다. 실제 폰에서는 기기가 그리므로 숨긴다 */}
@@ -322,7 +333,7 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
           <span
             aria-hidden
             className="pointer-events-none absolute left-1/2 size-[440px] rounded-full bg-[radial-gradient(closest-side,color-mix(in_srgb,var(--color-ember)_20%,transparent)_0%,color-mix(in_srgb,var(--color-ember)_9%,transparent)_45%,transparent_100%)] transition-[top,transform] duration-700 ease-linger motion-reduce:transition-none"
-            style={{ top: 68 + (big ? (phase === "input" ? 36 : 12) + 66 : 24), transform: `translate(-50%, -50%) scale(${big ? 1 : 0.5})` }}
+            style={{ top: `calc(${68 + (big ? (phase === "input" || phase === "welcome" ? 36 : 12) + 66 : 24)}px + var(--home-shift, 0px))`, transform: `translate(-50%, -50%) scale(${big ? 1 : 0.5})` }}
           />
         )}
 
@@ -366,19 +377,21 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
             <>
             {/* 웹: 창이 높으면 내용이 위에 몰리고 아래가 텅 비어서(11/30 태오), 남는 높이의 절반만큼 내용을 내린다.
                 모든 단계가 같은 만큼 내려가므로 오브 자리는 단계가 바뀌어도 그대로다. 결과 화면은 내용이 길어서 덜 내린다.
-                창 높이 800px(결과는 1000px)까지는 0이라 작은 창에서는 예전 배치 그대로다. 폰은 해당 없음 */}
+                거기에 창 높이의 5%만큼 더 내려서 가운데보다 살짝 아래에 둔다(11/30 태오: 전체가 아래로 5%만 더). 결과 화면은 그대로다.
+                창이 낮으면(약 730px 아래) 0이라 작은 창에서는 예전 배치 그대로다. 폰은 해당 없음.
+                내리는 양은 globals.css의 --home-shift · --result-shift에 있다. 오브 뒤의 빛 번짐도 같은 값만큼 내려야 해서 한곳에 뒀다 */}
             {web && (
               <div
                 aria-hidden
                 className="hidden shrink-0 transition-[height] duration-700 ease-linger motion-reduce:transition-none lg:block"
-                style={{ height: phase === "result" ? "clamp(0px, calc((100dvh - 1000px) * 0.5), 200px)" : "clamp(0px, calc((100dvh - 800px) * 0.5), 280px)" }}
+                style={{ height: phase === "result" ? "var(--result-shift, 0px)" : "var(--home-shift, 0px)" }}
               />
             )}
             {/* 오브: 한 개를 계속 쓰고 크기·자리만 바꿔서, 화면이 바뀌어도 끊기지 않고 이어진다 */}
             {phase !== "result" && (
               <div
                 className="relative mx-auto w-40 shrink-0 transition-[height,margin] duration-700 ease-linger motion-reduce:transition-none"
-                style={{ height: big ? 132 : 48, marginTop: big ? (phase === "input" ? 36 : 12) : 0 }}
+                style={{ height: big ? 132 : 48, marginTop: big ? (phase === "input" || phase === "welcome" ? 36 : 12) : 0 }}
               >
                 <div className="absolute left-1/2 top-1/2 transition-transform duration-700 ease-linger motion-reduce:transition-none" style={{ transform: `translate(-50%, -50%) scale(${big ? 1 : 0.34})` }}>
                   <Orb size={112} state={orbState} />
@@ -388,14 +401,15 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
 
             {/* 단계마다 바뀌는 내용. 화면이 바뀔 때 먼저 흐려졌다가 새 내용으로 돌아온다 */}
             <div className={`flex shrink-0 grow flex-col transition-opacity ease-exit motion-reduce:transition-none ${w(phase === "result" ? "lg:mx-auto lg:w-full lg:max-w-[880px]" : "lg:mx-auto lg:w-full lg:max-w-[560px]")}`} style={{ opacity: leaving ? 0 : 1, transitionDuration: `${LEAVE_MS}ms` }}>
+            {phase === "welcome" && <FirstAsk picked={myOtts} onToggle={toggleOtt} onDone={() => swap(() => { setEntering(true); setPhase("input"); })} />}
             {phase === "input" && (
               <>
-                <h1 className="mt-4 whitespace-pre-line px-8 text-center font-serif text-xl leading-7">{"오늘 어떤 하루였어요?\n딱 한 편만 골라 드릴게요."}</h1>
-                <p className="mx-auto mt-3 max-w-[300px] px-2 text-center text-sm leading-5 text-ink-muted">지금 마음을 한 줄로 적거나, 아래에서 골라 주세요.</p>
+                <h1 className={`mt-4 whitespace-pre-line px-8 text-center font-serif text-xl leading-7 ${enter(0)}`} style={enterStyle(0)}>{"오늘 어떤 하루였어요?\n딱 한 편만 골라 드릴게요."}</h1>
+                <p className={`mx-auto mt-3 max-w-[300px] px-2 text-center text-sm leading-5 text-ink-muted ${enter(1)}`} style={enterStyle(1)}>지금 마음을 한 줄로 적거나, 아래에서 골라 주세요.</p>
 
                 {/* 웹(Figma 1 입력 · 1440, 11/27): 칩 묶음 폭을 414px로 좁혀 3개 + 2개 두 줄로 가운데 모은다.
                     안내 문장과의 사이는 54px (Figma 1-2 입력 · 펼침 · 1440, 11/27 저녁) */}
-                <ul aria-label="예시" className={`mt-6 flex flex-wrap justify-center gap-2 px-4 ${w("lg:mx-auto lg:mt-[54px] lg:w-full lg:max-w-[414px] lg:px-0")}`}>
+                <ul aria-label="예시" className={`mt-6 flex flex-wrap justify-center gap-2 px-4 ${w("lg:mx-auto lg:mt-[54px] lg:w-full lg:max-w-[414px] lg:px-0")} ${enter(2)}`} style={enterStyle(2)}>
                   {EXAMPLE_CHIPS.map((label) => (
                     <li key={label}>
                       <button type="button" disabled={inputError === "daily_cap"} onClick={() => send(label)} className={`${chip(false)} disabled:cursor-default disabled:opacity-40`}>
@@ -406,7 +420,7 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
                 </ul>
 
                 {/* 웹: 칩 아래 36px에 내 OTT 줄, 그 아래 28px에 입력창(Figma 1-2 입력 · 펼침 · 1440, 11/27 저녁). 폰은 그대로 16px · 8px */}
-                <div className={`mt-auto flex flex-col gap-2 px-4 pb-5 pt-6 ${w("lg:mt-9 lg:pt-0")}`}>
+                <div className={`mt-auto flex flex-col gap-2 px-4 pb-5 pt-6 ${w("lg:mt-9 lg:pt-0")} ${enter(3)}`} style={enterStyle(3)}>
                   {/* 내 OTT(배포 사이트와 같은 자리·문구). 접혀 있을 때는 "내 OTT: 넷플릭스 ✎" 한 줄이고, 누르면 그 자리에서 고르는 칩 줄로 바뀐다.
                       여러 곳을 고를 수 있고, 하나도 안 고르면 "상관없어요"다 */}
                   <div ref={ottBox} className={`flex min-h-11 items-center justify-center ${w("lg:mb-5")}`}>
@@ -496,9 +510,12 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
                         aria-invalid={inputError ? true : undefined}
                         aria-describedby={inputError ? "input-error" : undefined}
                         maxLength={INPUT_MAX}
-                        placeholder="예) 오늘 회사에서 혼나서 너무 지쳤어요"
+                        onFocus={() => setInputFocused(true)}
+                        onBlur={() => setInputFocused(false)}
                         className="h-14 w-full rounded-full border bg-surface/80 pl-6 pr-14 text-base text-ink backdrop-blur-md transition-colors duration-300 placeholder:text-ink-muted focus:border-amber/60 border-white/25 disabled:opacity-50"
                       />
+                      {/* 예시 문장: 아직 아무것도 안 썼을 때만 보인다. 입력창에 들어가 있는 동안에는 멈춘다 */}
+                      {!draft && <RollingHint items={INPUT_HINTS} paused={inputFocused} />}
                     </label>
                     <button
                       type="submit"
