@@ -1,4 +1,4 @@
-import type { ApiError, EmotionRequest, EmotionResponse, RecommendRequest, RecommendResponse } from "@/types/api";
+import type { ApiError, EmotionRequest, EmotionResponse, RecommendError, RecommendRequest, RecommendResponse } from "@/types/api";
 
 // 화면이 서버와 대화하는 함수들. 화면은 app/api/를 통해서만 서버와 대화한다 (모양의 원본은 types/api.ts).
 // 흐름: 한 줄 입력 → ① 감정 읽기(/api/emotion) → 화면이 방향 칩을 보여 줌 → ② 추천(/api/recommend, 감정·방향을 붙여서)
@@ -8,9 +8,11 @@ const CLIENT_TIMEOUT_MS = 20_000;
 
 /** 서버 응답을 못 받았을 때(연결 끊김·JSON이 아님·20초 초과) 화면이 쓰는 값. "다시 시도" 화면으로 간다. */
 export type ClientError = ApiError | "network";
-type Failed = { ok: false; error: ClientError };
+/** 추천 요청의 실패 값. 추천에만 있는 no_more(보여 줄 영화를 다 보여 줌)가 더 있다. 오류가 아니라 안내로 이어진다. */
+export type RecommendClientError = RecommendError | "network";
+type Failed<E = ClientError> = { ok: false; error: E };
 export type EmotionResult = Exclude<EmotionResponse, { ok: false }> | Failed;
-export type RecommendResult = Exclude<RecommendResponse, { ok: false }> | Failed;
+export type RecommendResult = Exclude<RecommendResponse, { ok: false }> | Failed<RecommendClientError>;
 
 /** 서버 미리 깨우기. 첫 화면이 열릴 때 1번 부르고, 응답은 기다리지 않는다. */
 export function warm() {
