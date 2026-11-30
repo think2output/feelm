@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { ArrowRight, CircleAlert, RotateCw } from "lucide-react";
-import { EMOTION_DIRECTIONS, EMOTIONS, MAX_DISLIKED, type DirectionId, type EmotionId, type OttId, type Provider, type RecommendSuccess, type Reject, type SeenMovie } from "@/types/api";
+import { EMOTION_DIRECTIONS, EMOTIONS, MAX_DISLIKED, MAX_SHOWN, type DirectionId, type EmotionId, type OttId, type Provider, type RecommendSuccess, type Reject, type SeenMovie } from "@/types/api";
 import { copy } from "@/content/copy";
 import { requestEmotion, requestRecommend, warm, type ClientError } from "@/lib/client/api";
 import { MY_OTT_KEY, ottValue, setMyOttProperty, track } from "@/lib/client/analytics";
@@ -118,6 +118,10 @@ export default function HomeShell() {
   useEffect(() => {
     disliked.current = cleanSeen(storedDisliked, MAX_DISLIKED);
   }, [storedDisliked]);
+  // 같은 문장으로 추천받는 동안 화면에 지나간 영화: 추천 1편 + 고민했던 후보(rejects), 최근 것부터 최대 MAX_SHOWN편 (추천 요청의 shown 칸).
+  // 서버가 이 영화들을 빼고 고르고, 더 고를 영화가 없으면 no_more로 답한다.
+  // 저장하지 않는다: 이 문장 동안만 들고 있다가 새 문장을 보내거나 처음으로 돌아가면 비운다. 새로고침해도 사라진다
+  const shown = useRef<SeenMovie[]>([]);
 
   const seq = useRef(0); // 요청 번호. 오래된 응답이 새 화면을 덮어쓰지 못하게 한다
   const inFlight = useRef(false);
@@ -170,6 +174,8 @@ export default function HomeShell() {
       const id = ++seq.current;
       lastSent.current = sent;
       lastStep.current = { kind: "emotion", skipCrisisCheck: opts?.skipCrisisCheck };
+      // 감정 읽기부터 다시 한다 = 새 문장이다. 같은 문장을 다시 보내는 경우(다시 시도·위기 안내 뒤)에는 아직 받은 추천이 없어 이미 비어 있다
+      shown.current = [];
       // 사용자가 쓴 문장은 GA로 보내지 않는다. 입력 방식만 보낸다.
       // 위기 안내 뒤에 이어서 보낼 때는 다시 보내지 않는다: 문장 하나에 요청은 한 번만 센다 (서영 확인, 2026-11-26)
       if (!opts?.afterCrisis) track("recommend_request", { input_type: sent.chipId ? "chip" : "text" });
@@ -231,7 +237,7 @@ export default function HomeShell() {
 
   // ② 추천. 감정과 방향을 붙여 보낸다. 응답이 오면 고르는 과정을 보여 주고, 결과 화면은 연출이 끝나면 나온다 (showResult)
   // quiet: 방향 화면에서 고른 직후면 화면을 그대로 두고 기다린다(고른 칩만 강조). 다시 추천받기·다시 시도면 "찾는 중" 화면으로 간다
-  // again: "다른 영화 추천"으로 보낸 요청. 서버가 더 고를 영화가 없다고 하면 오류 화면이 아니라 "다 보여 드렸어요" 안내로 간다
+  // again: "다른 영화 추천"으로 보낸 요청인지. 아래 no_provider를 "다 보여 줬다"로 읽을지 정할 때 쓴다
   const recommend = useCallback(
     async (choice: Choice, opts: { quiet: boolean; emotionWaitMs: number; again?: boolean }) => {
       if (inFlight.current || !lastSent.current) return;
@@ -267,15 +273,19 @@ export default function HomeShell() {
           ...(seen.current.length ? { seen: seen.current } : {}),
           // 싫어요한 영화. 마찬가지로 없으면 칸 자체를 보내지 않는다
           ...(disliked.current.length ? { disliked: disliked.current } : {}),
+          // 이 문장으로 이미 화면에 지나간 영화. 첫 추천에는 없어서 칸 자체를 보내지 않는다
+          ...(shown.current.length ? { shown: shown.current } : {}),
         });
         const waitMs = Math.round(performance.now() - startedAt);
         if (id !== seq.current) return;
 
-        // 다른 영화 추천을 눌렀는데 고를 영화가 없다는 답이 오면: 처음으로 돌려보내지 않고 "다 보여 드렸어요" 안내를 띄운다.
+        // 이 문장으로 보여 줄 영화를 다 보여 줬다는 답이 오면: 처음으로 돌려보내지 않고 "다 보여 드렸어요" 안내를 띄운다.
         // 직전 결과(result)는 그대로 들고 있어서 "방금 영화 다시 보기"로 돌아갈 수 있다.
-        // 서버에는 아직 "다 보여 줬다"는 신호가 따로 없어서, 지금은 no_provider(고를 영화가 없음)를 그 신호로 쓴다 (동훈 님께 확인 중, 11/28).
-        // GA에는 지금처럼 recommend_error로 남긴다: 요청 하나에 성공 또는 오류 하나가 짝이 되게
-        if (!res.ok && opts.again && res.error === "no_provider") {
+        // 신호는 두 가지다.
+        // - no_more: 서버의 정식 신호(types/api.ts). shown을 보낸 요청에만 온다. shown이 있다는 것은 이 문장으로 본 결과가 있다는 뜻이다
+        // - 다른 영화 추천에 온 no_provider: 서버가 no_more를 보내기 전까지 쓰던 임시 신호. 서버 구현이 머지되면 지운다
+        // GA에는 받은 값 그대로 recommend_error로 남긴다: 요청 하나에 성공 또는 오류 하나가 짝이 되게
+        if (!res.ok && shown.current.length > 0 && (res.error === "no_more" || (opts.again && res.error === "no_provider"))) {
           track("recommend_error", { error_type: res.error });
           swap(() => {
             setPending(null);
@@ -283,7 +293,8 @@ export default function HomeShell() {
           });
           return;
         }
-        if (!res.ok) return fail(res.error);
+        // 약속대로면 shown 없이 보낸 요청에는 no_more가 오지 않는다. 그래도 오면 돌아갈 결과가 없으니 "고를 영화가 없음" 오류로 보여 준다
+        if (!res.ok) return fail(res.error === "no_more" ? "no_provider" : res.error);
 
         if (!opts.quiet && waitMs < MIN_FINDING_MS) {
           await wait(MIN_FINDING_MS - waitMs);
@@ -326,6 +337,8 @@ export default function HomeShell() {
     // 본 영화로 기억하는 것도 같은 순간이다("보러 가기"를 누를 때가 아니다). 그래야 "다른 영화 추천"에서 방금 본 영화가 바로 빠진다
     seen.current = addSeen(seen.current, { id: result.movie.id, title: result.movie.title });
     saveSeen(seen.current);
+    // 화면에 지나간 영화로도 모아 둔다: 추천 1편을 맨 앞에, 그 뒤에 고민했던 후보. 모양 확인·중복 제거·최대 편수는 seen과 같은 함수가 한다
+    shown.current = cleanSeen([result.movie, ...(result.rejects ?? NO_REJECTS), ...shown.current], MAX_SHOWN);
     track("result_view", {
       recommendation_id: result.recommendation_id,
       emotion: result.emotion,
@@ -358,6 +371,7 @@ export default function HomeShell() {
   const reset = () => {
     seq.current++;
     inFlight.current = false; // 기다리던 응답은 버리므로, 바로 다시 보낼 수 있게 푼다
+    shown.current = [];
     swap(() => {
       setPhase("input");
       setSaid("");
@@ -445,7 +459,11 @@ export default function HomeShell() {
 
   // "다 보여 드렸어요" 안내의 "방금 영화 다시 보기": 직전 결과 화면으로 돌아간다.
   // 이미 본 화면이라 GA 이벤트는 다시 보내지 않고, 추천 회차도 올리지 않는다 (뒤로 가기와 같은 규칙)
-  const backToResult = () => swap(() => setPhase("result"));
+  // 뒤로 가서 방향을 바꿔 고른 뒤에 안내가 떴다면 방문 기록이 한 칸 얕다. 결과 깊이로 맞춰서 뒤로 가기가 방향 고르기로 가게 한다
+  const backToResult = () => {
+    deepenHistory(2);
+    swap(() => setPhase("result"));
+  };
 
   // 감정을 못 읽어서 사용자가 직접 골랐을 때. AI 짐작과 감정 단어는 없다
   const pickEmotion = (emotion: EmotionId) => {
