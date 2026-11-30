@@ -123,6 +123,28 @@ export const EMOTIONS: Emotion[] = [
   },
 ];
 
+// 문장에서 감정을 못 읽었을 때(2026-11-30 태오). 감정을 되묻지 않고 방향 칩을 바로 보여 준다.
+// 예전에는 못 읽으면 말없이 "지침"으로 처리해서, "가볍게 볼 거예요"에도 "지금 마음이 지쳐 있군요"가 나왔다.
+// 칩은 어느 감정에도 통하는 네 가지이고, 문구는 감정별 방향 칩과 같은 말을 쓴다(메인 content/copy.ts와도 같다).
+// feel이 비어 있어서 "지금 마음이 ○○" 줄은 나오지 않고 질문만 나온다.
+export const UNKNOWN_EMOTION: Emotion = {
+  id: "unknown",
+  feel: "",
+  seems: "",
+  words: [],
+  directions: ["아무 생각 없이 쉬고 싶어요", "웃고 싶어요", "다른 데 푹 빠지고 싶어요", "힘을 얻고 싶어요"],
+  fallback: "아무 생각 없이 쉬고 싶어요",
+};
+
+// 감정을 못 읽었을 때 방향별로 빌려 쓰는 영화 묶음. 시안은 감정×방향으로 미리 뽑아 둔 묶음만 있어서 가장 가까운 것을 쓴다.
+// 실제 서비스에서는 서버가 감정 없이 방향만으로 고른다(types/api.ts를 바꿔야 한다. 동훈·민주 확인 필요).
+const UNKNOWN_LINEUP: Partial<Record<DirectionKind, string>> = {
+  rest: "tired/rest",
+  laugh: "tired/laugh",
+  thrill: "listless/thrill",
+  energy: "tired/energy",
+};
+
 // 추천이 잘 안 됐을 때 보여 주는 안내 문장과 버튼 글자.
 // 2026-11-27: 배포 사이트(feelm-movie.vercel.app)의 서버 오류 코드와 문구에 맞췄다. 키 이름이 곧 서버 오류 코드다.
 //   (too_long만 서버 코드가 아니라 화면에서 300자를 다 채웠을 때 띄우는 안내다)
@@ -150,6 +172,16 @@ export const PRIVACY = {
   label: "문장이 어떻게 쓰이는지",
 };
 
+// 결과 화면 "다른 후보도 고민했어요"에서 후보를 눌러 그 영화로 바꿀 때 쓰는 문구 (2026-11-30 태오).
+// 기본은 여전히 딱 1편이고, 뺀 이유를 읽다가 더 끌리는 영화가 있는 사람만 한 번 더 눌러 바꾼다.
+export const CONSIDERED = {
+  swap: "이 영화로 볼게요",
+  /** 바꾼 뒤, 처음에 추천했던 영화 옆에 붙는 말 (뺀 이유 자리) */
+  first: "처음에 골라 드린 영화예요.",
+  notMine: "내 OTT에는 없어요",
+  /** 볼 곳이 없어 고를 수 없는 후보. "이 영화로 볼게요" 버튼 자리에 나온다 */
+  nowhere: "지금은 볼 수 있는 곳이 없어요",
+};
 export const NO_MORE = {
   message: "이 마음에 맞는 영화는\n다 보여 드렸어요.",
   button: "다른 마음으로 찾기",
@@ -211,7 +243,8 @@ export function isCrisis(text: string) {
 
 // 예시 데이터라 어떤 문장이든 읽지 못하면 '지침'으로 본다
 export function readEmotion(text: string): { emotion: Emotion; keywords: string[]; guess: string | null } {
-  const emotion = EMOTIONS.find((e) => e.words.some((w) => text.includes(w))) ?? EMOTIONS[1];
+  // 맞는 낱말이 없으면 감정을 정하지 않는다(UNKNOWN_EMOTION). 방향 칩만 보여 주고 고르게 한다
+  const emotion = EMOTIONS.find((e) => e.words.some((w) => text.includes(w))) ?? UNKNOWN_EMOTION;
   const keywords = emotion.words.filter((w) => text.includes(w));
   // 문장에 방향이 드러나 있으면 그 칩을 미리 강조한다
   const guess = text.includes("울고 싶") ? "실컷 울고 싶어요" : text.includes("아무 생각") ? "아무 생각 없이 쉬고 싶어요" : null;
@@ -263,7 +296,9 @@ export type Candidate = {
 // 무비 프로젝트(movie_film)에서 모아 둔 영화에 감정×방향 검색 문장을 돌려 미리 뽑아 둔 결과다(v1-movies.ts).
 // 문장이 달라도 감정과 방향이 같으면 같은 묶음이 나온다. 문장별로 다시 고르는 일은 실제 서버가 한다.
 export function candidatesFor(emotionId: string, direction: string): Candidate[][] {
-  return LINEUPS[`${emotionId}/${DIRECTION_KIND[direction]}`] ?? LINEUPS["tired/rest"];
+  const kind = DIRECTION_KIND[direction];
+  const key = emotionId === UNKNOWN_EMOTION.id ? UNKNOWN_LINEUP[kind] : `${emotionId}/${kind}`;
+  return (key && LINEUPS[key]) || LINEUPS["tired/rest"];
 }
 
 // 랭킹 화면에서 쓰는 기본 목록(지침 + 쉬기의 첫 묶음)

@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Ban, ChevronDown, ChevronRight, Feather, Info, MessageCircle, RefreshCw, Star, ThumbsUp, Timer, Waves } from "lucide-react";
 import FaceIcon from "./FaceIcon";
 import Orb from "@/components/Orb";
-import { DIRECTION_KIND, ERRORS, OTTS, RESULT_INTRO, type Candidate, type OttId } from "@/data/v1";
+import { CONSIDERED, DIRECTION_KIND, ERRORS, OTTS, RESULT_INTRO, type Candidate, type OttId } from "@/data/v1";
 import { AUDIENCE, AUDIENCE_SOURCE, AUDIENCE_SOURCE_LABEL, AUDIENCE_TITLE } from "@/data/v1-audience";
 import { FeedbackFields } from "./FeedbackForm";
 import FeelCard from "./FeelCard";
@@ -16,8 +16,12 @@ type Props = {
   wide?: boolean;
   /** 볼 수 있는 OTT가 하나도 없을 때. 보러 가기 자리에 안내와 '다른 영화 추천'이 나온다 */
   noOtt?: boolean;
-  /** 고민했던 후보 2~3편 (글로만 보여 준다) */
+  /** 고민했던 후보 2~4편. 줄을 누르면 펼쳐지고, "이 영화로 볼게요"로 결과의 영화를 바꿀 수 있다 */
   considered: Candidate[];
+  /** 후보를 결과의 영화로 바꾼다. 없으면 후보는 글로만 보인다 */
+  onSwap?: (id: string) => void;
+  /** 이미 한 번 바꾼 뒤라면 처음 추천했던 영화의 id. 그 줄에는 뺀 이유 대신 "처음에 골라 드린 영화예요"가 붙는다 */
+  firstPickId?: string;
   direction: string;
   /** 첫 화면에서 고른 내 OTT. 보러 가기에서 맨 앞에 오고 "내 OTT"로 읽힌다 */
   myOtts: OttId[];
@@ -53,7 +57,7 @@ const react = (state: "idle" | "on" | "off") =>
 // 첫 화면: 말 걸기 → 카드(제목 + 평점·상영시간·장르) → 볼 수 있는 곳(밀어서 고르는 보러 가기)
 // 그 아래: 고른 이유 · 줄거리 → 고민했던 후보 → 반응
 // 평점은 없을 수 있다(평가 100명 미만). 없으면 그 자리만 빠지고 배치는 그대로다.
-export default function Result({ wide = false, noOtt = false, movie, considered, direction, myOtts, onRetry, onFeedback, tune }: Props) {
+export default function Result({ wide = false, noOtt = false, movie, considered, onSwap, firstPickId, direction, myOtts, onRetry, onFeedback, tune }: Props) {
   const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState<"like" | "dislike" | null>(null);
   const [formOpen, setFormOpen] = useState(false); // 웹: 의견 폼이 제자리에 펼쳐져 있는지
@@ -100,7 +104,9 @@ export default function Result({ wide = false, noOtt = false, movie, considered,
   };
 
   return (
-    <div className={`flex flex-col pb-6 ${wide ? "lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start lg:gap-x-8 lg:px-4" : ""}`}>
+    /* 웹: 오른쪽 칸(고른 이유·후보·반응)이 길어져도 왼쪽의 카드와 보러 가기는 제자리에 있어야 한다(11/30 태오).
+        남는 높이를 맨 아래 빈 줄(1fr)이 가져가게 해서, 후보 칸을 펼쳐도 왼쪽 줄들이 늘어나지 않는다 */
+    <div className={`flex flex-col pb-6 ${wide ? "lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:grid-rows-[auto_auto_auto_auto_1fr] lg:items-start lg:gap-x-8 lg:px-4" : ""}`}>
       <div className={`rise flex items-start gap-3 px-4 pt-2 ${wide ? "lg:col-span-2 lg:px-0" : ""}`}>
         <Orb size={32} state="still" className="mt-1" />
         <p className="font-serif text-lg leading-7">{RESULT_INTRO[DIRECTION_KIND[direction] ?? "rest"]}</p>
@@ -203,7 +209,7 @@ export default function Result({ wide = false, noOtt = false, movie, considered,
         </section>
       )}
 
-      <div className={`mt-6 flex flex-col px-4 ${wide ? "lg:col-start-2 lg:row-span-2 lg:row-start-2 lg:mt-4 lg:px-0" : ""}`}>
+      <div className={`mt-6 flex flex-col px-4 ${wide ? "lg:col-start-2 lg:row-start-2 lg:row-end-[-1] lg:mt-4 lg:px-0" : ""}`}>
         <dl className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed">
           <div>
             <dt className="text-xs font-medium text-amber-soft">고른 이유</dt>
@@ -251,19 +257,53 @@ export default function Result({ wide = false, noOtt = false, movie, considered,
           )}
         </dl>
 
-        {/* 고민했던 후보: 선택지가 아니라 고민의 흔적이라 포스터 없이 제목과 뺀 이유만, 눌러도 바뀌지 않는다 */}
+        {/* 고민했던 후보: 칸을 펼치면 후보마다 제목·뺀 이유와 함께 포스터·소개가 바로 보인다(후보를 하나씩 다시 눌러 펼치지 않는다, 11/30 태오).
+            더 끌리는 영화가 있으면 "이 영화로 볼게요"로 결과의 영화를 바꿀 수 있다. 볼 곳이 없는 후보는 바꾸기 버튼이 없다 */}
         <div className="mt-3 rounded-2xl border border-line">
           <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex min-h-12 w-full cursor-pointer items-center justify-between px-4 text-sm text-ink">
             다른 후보도 고민했어요
             <ChevronDown size={18} aria-hidden className={`text-ink-muted transition-transform duration-300 motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />
           </button>
           {open && (
-            <ul className="flex flex-col gap-3 px-4 pb-4 text-sm leading-relaxed">
-              {considered.map((c) => (
-                <li key={c.id}>
-                  <span className="font-medium">〈{c.titleKo}〉</span> <span className="text-ink-muted">{c.skipReason}</span>
-                </li>
-              ))}
+            <ul className={`flex flex-col px-4 pb-4 text-sm leading-relaxed ${onSwap ? "gap-5" : "gap-3"}`}>
+              {considered.map((c) => {
+                const note = c.id === firstPickId ? CONSIDERED.first : c.skipReason;
+                if (!onSwap) {
+                  return (
+                    <li key={c.id}>
+                      <span className="font-medium">〈{c.titleKo}〉</span> <span className="text-ink-muted">{note}</span>
+                    </li>
+                  );
+                }
+                // 볼 수 있는 곳이 없는 후보는 바꿀 수 없다(바꿔도 보러 갈 곳이 없다). 버튼 자리에 그 이유를 적어서 고장처럼 보이지 않게 한다.
+                // 뺀 이유가 이미 그 얘기면 다시 적지 않는다
+                const canSwap = c.otts.length > 0;
+                const where = canSwap && myOtts.length && !c.otts.some((id) => myOtts.includes(id)) ? CONSIDERED.notMine : null;
+                return (
+                  <li key={c.id}>
+                    <p>
+                      <span className="font-medium">〈{c.titleKo}〉</span> <span className="text-ink-muted">{note}</span>
+                    </p>
+                    <div className="mt-2 flex gap-3">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={c.cover} alt="" width={64} height={96} draggable={false} className="h-24 w-16 shrink-0 rounded-lg object-cover" />
+                        <div className="flex min-w-0 flex-1 flex-col">
+                          <p className="text-xs text-ink-muted">
+                            {c.year} · {c.runtime}분 · {c.genre}
+                          </p>
+                          <p className="mt-1 text-[13px] leading-5">{c.lines.join(" ")}</p>
+                          {where && <p className="mt-1 text-xs text-ink-muted">{where}</p>}
+                          {!canSwap && !note.includes("볼 수 있는 곳") && <p className="mt-1 text-xs text-ink-muted">{CONSIDERED.nowhere}</p>}
+                          {canSwap && (
+                          <button type="button" onClick={() => onSwap(c.id)} className="press mt-2 inline-flex min-h-11 cursor-pointer items-center self-start rounded-full border border-white/15 px-4 text-[13px] font-medium text-ink hover:border-amber/50 hover:text-amber-soft">
+                            {CONSIDERED.swap}
+                          </button>
+                          )}
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>

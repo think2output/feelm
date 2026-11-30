@@ -19,6 +19,10 @@ import { SafariBar, StatusBar } from "@/components/v1/DeviceChrome";
 import { useSaved } from "@/lib/useSaved";
 import { candidatesFor, CRISIS, DIRECTION_KIND, ERRORS, EXAMPLE_CHIPS, INPUT_MAX, isCrisis, MY_OTT_CHOICES, NO_MORE, OTTS, PRIVACY, readEmotion, type Candidate, type DirectionKind, type ErrorKind, type FailKind, type InputErrorKind, type OttId } from "@/data/v1";
 
+// 메뉴(폰 하단 메뉴 · 웹 옆 메뉴)를 켤지. 2026-11-30 태오: 지금은 핵심 기능(한 줄 → 딱 1편)에 집중하느라 랭킹·테마·찜·내 정보는 꺼 둔다.
+// 화면과 코드는 그대로 두었으니 true로 바꾸면 다시 나온다. 꺼져 있는 동안 웹에서는 옆 메뉴의 로고 대신 왼쪽 위 로고가 보인다
+const NAV_ON = false;
+
 // ── 보여 주고 고르게 하는 흐름(flow="show", 2026-11-27 태오 제안 시안) ──
 // 방향을 먼저 묻지 않는다. 문장에서 읽은 방향으로 바로 1편을 보여 주고, 결과 화면에서
 // "더 가볍게 · 더 깊게 · 짧은 걸로" 반응과 "이런 쪽은 어때요?" 방향 칩으로 좁혀 간다.
@@ -173,7 +177,19 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
   const pick = group[0];
   // 지나가는 카드: 뺀 후보 넉 장 → 마지막에 고른 한 장 (묶음이 바뀔 때만 새로 만든다. 매번 새로 만들면 고르는 과정 연출이 처음부터 다시 돈다)
   const lineup = useMemo(() => [...group.slice(1), group[0]], [group]);
-  const considered = group.slice(1, 4);
+  // 결과 화면에서 "이 영화로 볼게요"로 바꾼 후보(11/30 태오). 바꾸면 그 영화가 결과의 주인공이 되고, 처음 추천작은 후보 칸으로 내려간다.
+  // 묶음끼리 영화가 겹치지 않아서 다음 묶음으로 넘어가면 저절로 풀린다. 새로 찾기 시작할 때(send·choose)는 직접 지운다
+  const [swapId, setSwapId] = useState<string | null>(null);
+  const swapped = group.slice(1).find((c) => c.id === swapId);
+  const shownPick = swapped ?? pick;
+  const considered = swapped ? [pick, ...group.slice(1, 4).filter((c) => c.id !== swapped.id)] : group.slice(1, 4);
+  const mainBox = useRef<HTMLElement>(null);
+  const swapPick = (id: string) =>
+    swap(() => {
+      setSwapId(id);
+      // 후보 칸은 화면 아래쪽에 있다. 바뀐 영화의 카드가 보이게 맨 위로 올린다
+      mainBox.current?.scrollTo({ top: 0 });
+    });
 
   // 읽는 중 → 잠시 뒤 방향 질문
   // show 흐름은 방향을 묻지 않고, 문장에서 짐작한 방향(없으면 감정의 기본 방향)으로 바로 찾기 시작한다
@@ -197,6 +213,7 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
       setSaid(value);
       setDraft("");
       setRound(0);
+      setSwapId(null);
       // 위기 표현이면 영화보다 상담 안내가 먼저다. "영화 추천 계속 볼게요"를 누르면 평소 흐름으로 이어진다
       if (isCrisis(value)) setPhase("crisis");
       else startReading(value);
@@ -209,6 +226,7 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
   const choose = (dir: string, emotionId = read.emotion.id) => {
     setDirection(dir);
     setRound(0);
+    setSwapId(null);
     if (showFlow) {
       setShown([]);
       setShowGroup(nextGroup(emotionId, dir, []));
@@ -291,7 +309,7 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
   return (
     <div className={`grid min-h-dvh grid-cols-[minmax(0,1fr)] place-items-center bg-surface sm:py-6 ${w("lg:py-0")}`}>
       <div className={`relative flex h-dvh w-full min-w-0 flex-col overflow-clip bg-bg sm:h-[844px] sm:max-h-[calc(100dvh-48px)] sm:w-[390px] sm:rounded-3xl sm:ring-1 sm:ring-line ${w("lg:h-dvh lg:max-h-none lg:w-full lg:flex-row lg:rounded-none lg:ring-0")}`}>
-        {web && <SideNav tab={tab} onTab={setTab} savedDot={saved.length > 0} onLogo={reset} />}
+        {NAV_ON && web && <SideNav tab={tab} onTab={setTab} savedDot={saved.length > 0} onLogo={reset} />}
 
         {/* 폰 틀로 볼 때만(640px 이상, 웹 배치 전까지) 위에 iPhone 상태 바를 둔다. 실제 폰에서는 기기가 그리므로 숨긴다 */}
         <StatusBar className={`hidden sm:flex ${w("lg:hidden")}`} />
@@ -309,7 +327,7 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
         )}
 
         {/* 헤더는 바탕 없이 화면 위에 떠 있다. 자리를 따로 차지하지 않아서 내용이 헤더 경계에서 끊겨 보이지 않는다 */}
-        <header className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex h-[68px] items-center gap-3 px-4 ${w("lg:hidden")}`}>
+        <header className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex h-[68px] items-center gap-3 px-4 ${NAV_ON ? w("lg:hidden") : ""}`}>
           {/* 로고는 심벌만 쓴다(옆의 글자 없음). 누르면 처음 화면으로 돌아간다 */}
           <button type="button" onClick={reset} aria-label="FEELM 처음으로" className="pointer-events-auto grid size-11 cursor-pointer place-items-center rounded-xl">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -318,7 +336,7 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
         </header>
 
         {/* 헤더 높이만큼 위 여백을 두고 화면 맨 위부터 차지한다. 스크롤해 올라간 내용은 로고 아래에서 선으로 잘리지 않고 서서히 사라진다 */}
-        <main className={`no-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-clip pt-[68px] [mask-image:linear-gradient(to_bottom,transparent_0,transparent_16px,black_68px)] ${w("lg:[mask-image:none]")}`}>
+        <main ref={mainBox} className={`no-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-clip pt-[68px] [mask-image:linear-gradient(to_bottom,transparent_0,transparent_16px,black_68px)] ${w("lg:[mask-image:none]")}`}>
           {tab === "rank" && (
             <div className={`flex flex-1 flex-col ${w("lg:mx-auto lg:w-full lg:max-w-[720px]")}`}>
               <Ranking wide={web} />
@@ -346,6 +364,16 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
 
           {tab === "home" && (
             <>
+            {/* 웹: 창이 높으면 내용이 위에 몰리고 아래가 텅 비어서(11/30 태오), 남는 높이의 절반만큼 내용을 내린다.
+                모든 단계가 같은 만큼 내려가므로 오브 자리는 단계가 바뀌어도 그대로다. 결과 화면은 내용이 길어서 덜 내린다.
+                창 높이 800px(결과는 1000px)까지는 0이라 작은 창에서는 예전 배치 그대로다. 폰은 해당 없음 */}
+            {web && (
+              <div
+                aria-hidden
+                className="hidden shrink-0 transition-[height] duration-700 ease-linger motion-reduce:transition-none lg:block"
+                style={{ height: phase === "result" ? "clamp(0px, calc((100dvh - 1000px) * 0.5), 200px)" : "clamp(0px, calc((100dvh - 800px) * 0.5), 280px)" }}
+              />
+            )}
             {/* 오브: 한 개를 계속 쓰고 크기·자리만 바꿔서, 화면이 바뀌어도 끊기지 않고 이어진다 */}
             {phase !== "result" && (
               <div
@@ -521,9 +549,11 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
                 ) : showFlow ? (
                   // show 흐름: 방향을 묻지 않는다. 읽은 마음만 보여 주고 바로 찾는다
                   <div className="rise mt-5 text-center">
-                    <p className="font-serif text-xl leading-8">
-                      지금 마음이 <span className="text-amber-soft">{read.emotion.feel}</span>
-                    </p>
+                    {read.emotion.feel && (
+                      <p className="font-serif text-xl leading-8">
+                        지금 마음이 <span className="text-amber-soft">{read.emotion.feel}</span>
+                      </p>
+                    )}
                     <p key={slow ? "slow" : "find"} role="status" className="rise mt-6 font-serif text-lg leading-7">
                       {slow ? "조금만 더 고민할게요" : "어울리는 영화를 찾고 있어요…"}
                     </p>
@@ -531,12 +561,21 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
                 ) : (
                   <>
                     <div className="rise mt-5 text-center">
-                      <p className="font-serif text-xl leading-8">
-                        지금 마음이 <span className="text-amber-soft">{read.emotion.feel}</span>
-                      </p>
-                      <p id="dir-q" className="mt-1 text-sm text-ink-muted">
-                        지금은 어떤 영화가 필요하세요?
-                      </p>
+                      {/* 감정을 못 읽었으면 "지금 마음이 ○○" 줄 없이 질문이 제목 자리에 온다. 감정은 되묻지 않는다 */}
+                      {read.emotion.feel ? (
+                        <>
+                          <p className="font-serif text-xl leading-8">
+                            지금 마음이 <span className="text-amber-soft">{read.emotion.feel}</span>
+                          </p>
+                          <p id="dir-q" className="mt-1 text-sm text-ink-muted">
+                            지금은 어떤 영화가 필요하세요?
+                          </p>
+                        </>
+                      ) : (
+                        <p id="dir-q" className="font-serif text-xl leading-8">
+                          지금은 어떤 영화가 필요하세요?
+                        </p>
+                      )}
                     </div>
 
                     <ul aria-labelledby="dir-q" className="mt-6 flex flex-col items-stretch gap-2">
@@ -669,10 +708,10 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
             {phase === "picking" && <Picking key={pick.id} lineup={lineup} onDone={toResult} />}
 
             {phase === "result" && (
-              <Result key={pick.id}wide={web} noOtt={noOtt} onFeedback={(opener) => {
+              <Result key={shownPick.id} wide={web} noOtt={noOtt || shownPick.otts.length === 0} onSwap={swapPick} firstPickId={swapped ? pick.id : undefined} onFeedback={(opener) => {
                   feedbackOpener.current = opener;
                   setFeedbackOpen(true);
-                }} movie={pick} considered={considered} direction={direction} myOtts={myOtts} onRetry={retry}
+                }} movie={shownPick} considered={considered} direction={direction} myOtts={myOtts} onRetry={retry}
                 tune={
                   showFlow
                     ? {
@@ -690,7 +729,7 @@ export default function V1App({ web = false, demo, flow = "ask" }: { web?: boole
           )}
         </main>
 
-        {!(tab === "home" && phase === "picking") && (
+        {NAV_ON && !(tab === "home" && phase === "picking") && (
           <div className={`shrink-0 ${w("lg:hidden")}`}>
             <BottomNav tab={tab} onTab={setTab} savedDot={saved.length > 0} />
           </div>

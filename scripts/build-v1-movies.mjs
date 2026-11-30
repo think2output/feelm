@@ -1,4 +1,4 @@
-// data/collected/picks.json(감정×방향 조합마다 뽑아 둔 후보)을 시안이 읽는 src/data/v1-movies.ts로 바꾼다.
+// data/collected/picks.json(감정×방향 조합마다 뽑아 둔 후보)을 시안이 읽는 data/v1-movies.ts로 바꾼다.
 // 사용: node scripts/build-v1-movies.mjs
 // 키가 필요 없다. 포스터 색(tint)을 구하려고 TMDB 이미지 서버에서 작은 포스터만 받아 온다.
 // 조합마다: 한국 OTT에 있는 영화 중 앞의 다섯 편. 첫 번째가 추천 1순위다.
@@ -6,7 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import sharp from "sharp";
 
 const IN = "data/collected/picks.json";
-const OUT = "src/data/v1-movies.ts";
+const OUT = "data/v1-movies.ts";
 const LINEUP = 5;
 const ROUNDS = 3;
 const TINTS = "data/collected/poster-tints.json"; // 포스터 색을 한 번 구하면 적어 두고 다시 받지 않는다
@@ -58,7 +58,7 @@ const need = (title, where) => {
 
 // 조합마다 후보 묶음을 ROUNDS회분 만든다. 한 묶음 = 추천 1편 + 뺀 후보 4편이고, 묶음끼리 영화가 겹치지 않는다.
 // ("다른 영화 추천"을 누르면 다음 묶음을 쓴다. 앞에서 후보로 나왔던 영화는 추천으로도, 뺀 후보로도 다시 나오지 않는다.)
-// 추천 1편은 한국 OTT에 있는 영화만 쓴다. 뺀 후보는 OTT에 없는 영화도 쓴다(실제로도 볼 곳이 없어서 빠지는 후보가 있다).
+// 추천 1편은 한국 OTT에 있는 영화만 쓴다. 뺀 후보도 OTT에 있는 영화를 먼저 쓰고, 모자랄 때만 없는 영화로 채운다.
 // 뺀 후보가 모자라면 같은 방향의 다른 감정에서 채운다.
 const allowed = (r, self = r) => r.movies.filter((m) => m.posterPath && !(EXCLUDE[key(self)] ?? []).includes(m.title));
 const lineups = {};
@@ -76,7 +76,10 @@ for (const r of picks.rows) {
   const used = new Set(tops.map((m) => m.id));
   const rest = [];
   const others = picks.rows.filter((o) => o.direction === r.direction && o !== r).flatMap((o) => allowed(o, r));
-  for (const m of [...allowed(r), ...withOtt, ...others]) {
+  // 뺀 후보도 볼 수 있는 영화를 먼저 쓴다(2026-11-30): 결과 화면에서 후보를 "이 영화로 볼게요"로 고를 수 있게 되어서다.
+  // 메인 서버(#82 "고른 OTT에 있는 후보부터 채우기")와 같은 순서다. 볼 곳 없는 영화는 모자랄 때만 뒤에서 채운다
+  const pool = [...allowed(r), ...withOtt, ...others];
+  for (const m of [...pool.filter((m) => m.otts.length), ...pool.filter((m) => !m.otts.length)]) {
     if (used.has(m.id)) continue;
     used.add(m.id);
     rest.push(m);
