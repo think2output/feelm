@@ -166,7 +166,7 @@ test.describe("싫어요한 영화 기억하기 (disliked)", () => {
       Storage.prototype.setItem = blocked;
     });
     const calls = await mockApi(page, inOrder(A, B));
-    await goToResult(page);
+    await goToResult(page, undefined, { firstAsk: true }); // 저장된 값을 읽지 못해 처음 온 사람처럼 질문 화면부터 나온다
     await dislike(page).click();
     await next(page, B);
 

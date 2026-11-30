@@ -145,7 +145,7 @@ test.describe("최근 추천받은 영화 기억하기 (seen)", () => {
       Storage.prototype.setItem = blocked;
     });
     const calls = await mockApi(page, inOrder(A, B));
-    await goToResult(page);
+    await goToResult(page, undefined, { firstAsk: true }); // 저장된 값을 읽지 못해 처음 온 사람처럼 질문 화면부터 나온다
     await retryCard(page).click();
     await expect(page.getByRole("heading", { name: B.title })).toBeVisible();
 

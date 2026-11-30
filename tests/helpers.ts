@@ -73,7 +73,19 @@ async function answer(route: Route, reply: Reply) {
 }
 
 /** 서버 응답을 가짜로 바꿔 끼운다. 화면이 서버에 보낸 요청 본문은 돌려받은 calls에 순서대로 쌓인다. */
-export async function mockApi(page: Page, handlers: { emotion?: Handler; recommend?: Handler } = {}) {
+// firstVisit: 내 OTT를 고른 적 없는 "처음 온 사람"으로 연다. 이때는 첫 화면보다 먼저 질문 하나짜리 화면(FirstAsk)이 나온다.
+// 따로 주지 않으면 내 OTT를 "상관없어요"로 이미 고른 사람으로 열어서, 바로 첫 화면(입력창)이 나온다. 대부분의 테스트는 이쪽이다
+export async function mockApi(page: Page, handlers: { emotion?: Handler; recommend?: Handler } = {}, opts: { firstVisit?: boolean } = {}) {
+  if (!opts.firstVisit) {
+    await page.addInitScript((key) => {
+      try {
+        // 이미 값이 있으면(테스트 도중 새로고침) 건드리지 않는다
+        if (window.localStorage.getItem(key) === null) window.localStorage.setItem(key, "[]");
+      } catch {
+        // 저장소를 막아 둔 테스트에서는 넣지 못한다. 그 테스트는 질문 화면을 직접 지나간다(passFirstAsk)
+      }
+    }, "feelm:my_ott");
+  }
   const calls = { emotion: [] as Record<string, unknown>[], recommend: [] as Record<string, unknown>[] };
 
   const wire = (name: "emotion" | "recommend", fallback: Reply) =>
@@ -109,9 +121,16 @@ export const input = (page: Page) => page.getByRole("textbox", { name: copy.inpu
 export const skipButton = (page: Page) => page.getByRole("button", { name: copy.direction.skip });
 export const retryCard = (page: Page) => page.getByRole("button", { name: copy.result.retry });
 
-/** 첫 화면 → 문장 보내기 → "그냥 골라 주세요" → 결과 화면까지 간다 */
-export async function goToResult(page: Page, text = SENTENCE) {
+/** 질문 하나짜리 화면("어디서 보세요?")에서 고른 것을 그대로 두고 첫 화면으로 넘어간다. 하나도 안 골랐으면 "상관없어요", 골랐으면 "다 골랐어요"다 */
+export async function passFirstAsk(page: Page) {
+  await page.getByRole("button", { name: new RegExp(`^(${copy.ott.any}|${copy.ott.done})$`) }).click();
+  await input(page).waitFor();
+}
+
+/** 첫 화면 → 문장 보내기 → "그냥 골라 주세요" → 결과 화면까지 간다. firstAsk = 질문 화면을 "상관없어요"로 지나간 뒤에 시작한다 */
+export async function goToResult(page: Page, text = SENTENCE, opts: { firstAsk?: boolean } = {}) {
   await page.goto("/");
+  if (opts.firstAsk) await passFirstAsk(page);
   await send(page, text);
   await skipButton(page).click();
   await retryCard(page).waitFor();

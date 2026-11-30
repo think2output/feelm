@@ -7,7 +7,8 @@ import { copy } from "@/content/copy";
 import { OTT_LOGO } from "./ottLogos";
 import "./home.css";
 
-const OTT_IDS: OttId[] = ["netflix", "tving", "coupang", "disney", "wavve", "watcha"];
+// 고르는 순서. 질문 하나짜리 첫 화면(FirstAsk)도 같은 순서로 보여 준다
+export const OTT_IDS: OttId[] = ["netflix", "tving", "coupang", "disney", "wavve", "watcha"];
 
 // 닫힐 때의 박자 (11/28 태오 시안: 다른 화면의 움직임과 결을 맞춰 차분하게 다시 잡았다. 전에는 칩 줄이 찌그러지며 빠지고 접힌 줄이 통통 튀어나왔다).
 // 칩 줄이 찌그러짐·흐림 없이 살짝 올라가며 사라지고(FOLD_MS), 그사이 자리가 한 줄 높이로 줄어든다(SHRINK_MS). 접힌 줄은 튀지 않고 조용히 떠오른다(home.css의 home-ott-settle, 0.22초).

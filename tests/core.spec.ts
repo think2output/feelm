@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { SENTENCE, copy, emotionOk, goToResult, input, mockApi, overflowsSideways, provider, recommendOk, rejects, retryCard, send, skipButton } from "./helpers";
+import { SENTENCE, copy, emotionOk, goToResult, input, mockApi, overflowsSideways, passFirstAsk, provider, recommendOk, rejects, retryCard, send, skipButton } from "./helpers";
 
 // 핵심 흐름: 입력 → 방향 → 결과 → 보러 가기 (개발 가이드 7절 "배포 전마다")
 test.describe("핵심 흐름", () => {
@@ -78,10 +78,12 @@ test.describe("핵심 흐름", () => {
   });
 
   test("고른 내 OTT가 추천 요청에 들어가고, 새로고침해도 기억된다", async ({ page }) => {
-    const calls = await mockApi(page, { recommend: recommendOk({ providers: [provider("watcha"), provider("tving", { is_my_ott: true })] }, { meta: { latency_ms: 120, cold_start: false, on_my_ott: true } }) });
+    const calls = await mockApi(page, { recommend: recommendOk({ providers: [provider("watcha"), provider("tving", { is_my_ott: true })] }, { meta: { latency_ms: 120, cold_start: false, on_my_ott: true } }) }, { firstVisit: true });
     await page.goto("/");
+    // 처음 온 사람은 질문 하나짜리 화면에서 고른다
     await page.getByRole("button", { name: copy.ott.names.netflix }).click();
     await page.getByRole("button", { name: copy.ott.names.tving }).click();
+    await passFirstAsk(page);
     await send(page);
     await skipButton(page).click();
     await retryCard(page).waitFor();

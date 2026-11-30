@@ -40,6 +40,9 @@ export const copy = {
     done: "다 골랐어요",
     mine: "내 OTT",
     edit: "내 OTT 바꾸기",
+    // 처음 온 사람에게 첫 화면보다 먼저 나오는 질문 하나짜리 화면(11/30 태오 비교 시안). 제목과 버튼은 위의 question · done · any를 같이 쓴다
+    firstGuide: "고른 곳에 있는 영화로 찾아 드려요.\n여러 곳을 골라도 돼요.", // 왜 묻는지 한 줄
+    firstLater: "나중에 언제든 바꿀 수 있어요.", // 버튼 아래 한 줄
     names: {
       netflix: "넷플릭스",
       tving: "티빙",
