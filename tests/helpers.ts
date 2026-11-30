@@ -1,5 +1,5 @@
 import type { Page, Route } from "@playwright/test";
-import type { ApiError, EmotionSuccess, Provider, RecommendSuccess, Reject } from "../types/api";
+import type { EmotionSuccess, Provider, RecommendError, RecommendSuccess, Reject } from "../types/api";
 import { copy } from "../content/copy";
 
 export { copy };
@@ -54,7 +54,8 @@ export function recommendOk(movie: MovieOver = {}, over: Partial<Omit<RecommendS
   };
 }
 
-export const apiError = (error: ApiError) => ({ ok: false as const, error });
+// no_more는 추천에만 있는 결과다(보여 줄 영화를 다 보여 줌). 나머지는 두 API 공통 오류
+export const apiError = (error: RecommendError) => ({ ok: false as const, error });
 
 // 응답 한 번을 어떻게 돌려줄지
 // - 객체: 그 내용을 JSON으로 (오류 응답도 서버는 항상 JSON으로 보낸다)

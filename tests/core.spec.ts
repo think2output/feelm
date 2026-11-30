@@ -68,10 +68,12 @@ test.describe("핵심 흐름", () => {
     await expect(page.getByRole("heading", { name: "리틀 포레스트" })).toBeVisible();
     expect(calls.emotion).toHaveLength(1); // 감정 읽기는 다시 하지 않는다
     expect(calls.recommend).toHaveLength(2);
-    // 같은 감정·방향·문장으로 다시 요청한다. 달라지는 건 방금 본 영화를 빼 달라는 seen뿐이다 (tests/seen.spec.ts)
-    const { seen, ...again } = calls.recommend[1];
+    // 같은 감정·방향·문장으로 다시 요청한다. 달라지는 건 방금 본 영화를 빼 달라는 seen(tests/seen.spec.ts)과
+    // 이 문장으로 지나간 영화를 빼 달라는 shown(tests/no-more.spec.ts)뿐이다
+    const { seen, shown, ...again } = calls.recommend[1];
     expect(again).toEqual(calls.recommend[0]);
     expect(seen).toHaveLength(1);
+    expect(shown).toHaveLength(5); // 추천 1편 + 고민했던 후보 4편
     await expect(skipButton(page)).toHaveCount(0);
   });
 
