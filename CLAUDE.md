@@ -33,7 +33,9 @@
 | 화면 | 민주 | `app/**/page.tsx` · `app/layout.tsx` · `app/components/**` · `lib/client/**` · `tests/**`(Playwright) |
 | 디자인 | 태오 | `app/globals.css`(색·글꼴·여백 변수) · `content/copy.ts`의 화면 문구(예시 칩·감정별 방향 칩·안내 문구) · `public/images/**` |
 | 마케터 | 서영 | `content/copy.ts`의 소개·검색 노출 문구 · `docs/marketing/**` |
-| PO(저장소 주인) | 우현 | `CLAUDE.md` · `CONTRIBUTING.md` · `docs/**`(마케팅 폴더·개발 가이드 제외) · `.gitignore` · `.gitattributes` · `.env.example` |
+| PO(저장소 주인) | 우현 | `CLAUDE.md` · `CONTRIBUTING.md` · `PRD.md` · `git.md` · `prompts/**` · `docs/**`(마케팅 폴더·개발 가이드·남의 위임로그 제외) · `.gitignore` · `.gitattributes` · `.env.example` |
+
+**위임로그 예외:** `docs/위임로그/본인이름.md`(성까지 쓴 실명, 예: `이태오.md`)는 **각자 자기 파일만** 만들고 고친다. 남의 위임로그와 팀 위임로그(`팀.md`)는 고치지 않는다.
 
 **같이 쓰는 파일 (충돌이 나는 곳은 거의 여기뿐)**
 
