@@ -11,10 +11,13 @@ import { nextRecIndex } from "@/lib/client/recIndex";
 import { DISLIKED_KEY, SEEN_KEY, addSeen, cleanSeen } from "@/lib/client/seen";
 import { useStored } from "@/lib/client/storage";
 import FaceIcon from "./FaceIcon";
+import { homeDraftCopy } from "./homeDraftCopy";
+import InfoTip from "./InfoTip";
 import Orb, { type OrbState } from "./Orb";
 import OttPicker from "./OttPicker";
 import Picking, { shownRejects } from "./Picking";
 import Result, { type Feedback } from "./Result";
+import RollingHint from "./RollingHint";
 import "./home.css";
 
 // input 입력 → reading 감정 읽는 중 → direction 방향 한 번 묻기 → (추천을 기다린다) → picking 고르는 과정 연출 → result 결과(1편)
@@ -92,6 +95,7 @@ export default function HomeShell() {
   const [phase, setPhase] = useState<Phase>("input");
   const [draft, setDraft] = useState("");
   const [said, setSaid] = useState(""); // 방금 보낸 문장 (읽는 중 화면에 다시 보여 준다)
+  const [inputFocused, setInputFocused] = useState(false); // 입력창에 들어가 있는 동안에는 예시 문장을 멈춘다
   const [slow, setSlow] = useState(false);
   const [error, setError] = useState<ClientError | null>(null);
   const [read, setRead] = useState<Read | null>(null); // 읽은(또는 사용자가 직접 고른) 감정
@@ -654,11 +658,15 @@ export default function HomeShell() {
                       maxLength={INPUT_MAX}
                       aria-invalid={draft.length >= INPUT_MAX ? true : undefined}
                       aria-describedby={draft.length >= INPUT_MAX ? "input-limit" : undefined}
-                      placeholder={copy.input.placeholder}
+                      onFocus={() => setInputFocused(true)}
+                      onBlur={() => setInputFocused(false)}
                       enterKeyHint="send"
                       autoComplete="off"
                       className="h-14 w-full rounded-full border border-white/25 bg-surface/80 pl-6 pr-14 text-base text-ink backdrop-blur-md transition-colors duration-300 placeholder:text-ink-muted focus:border-amber/60"
                     />
+                    {/* 예시 문장 (11/30 태오 시안): 아직 아무것도 안 썼을 때만 보인다. 일곱 문장이 돌아가며 굴러 바뀌고, 입력창에 들어가 있는 동안에는 멈춘다.
+                        진짜 placeholder가 아니라 입력창 위에 얹은 글자다. 글자를 쓰면 placeholder처럼 바로 사라진다(칠 때마다 보는 곳이라 움직임을 넣지 않는다) */}
+                    {!draft && <RollingHint prefix={homeDraftCopy.hintPrefix} items={homeDraftCopy.hints} paused={inputFocused} />}
                   </label>
                   <button
                     type="submit"
@@ -686,7 +694,12 @@ export default function HomeShell() {
                     </p>
                   </div>
                 )}
-                <p className="mt-1 text-center text-[11px] leading-relaxed text-ink-muted">{copy.input.privacy}</p>
+                {/* 개인정보 안내 (11/30 태오 시안): 한 줄에는 "내 글이 남나?"만 두고, 어디로 가는지는 ⓘ 말풍선에 둔다.
+                    화면 아래쪽이라 말풍선은 위로 뜨고, 아이콘이 줄 끝에 있어 오른쪽에 맞춘다 */}
+                <p className="mt-1 flex items-center justify-center gap-1.5 text-center text-[11px] leading-relaxed text-ink-muted">
+                  {copy.input.privacyLine}
+                  <InfoTip text={copy.input.privacyTip} label={copy.input.privacyTipLabel} side="top" align="end" />
+                </p>
               </div>
             </>
           )}

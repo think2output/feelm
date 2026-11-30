@@ -427,9 +427,19 @@
   opacity: 0;
   transform: scale(0.97);
   transform-origin: top center;
+  /* 기준점은 늘 아이콘 쪽이다. 위로 뜨면 아래쪽, 오른쪽에 맞추면 아이콘이 있는 오른쪽 끝 근처(16px 안쪽) */
   transition:
     opacity 120ms cubic-bezier(0.23, 1, 0.32, 1),
     transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.home-tip[data-side="top"] > span {
+  transform-origin: bottom center;
+}
+.home-tip[data-align="end"] > span {
+  transform-origin: calc(100% - 16px) top;
+}
+.home-tip[data-side="top"][data-align="end"] > span {
+  transform-origin: calc(100% - 16px) bottom;
 }
 .home-tip[data-open="true"] {
   visibility: visible;
@@ -454,6 +464,22 @@
 .home-tip[data-open="true"][data-how="key"] > span {
   transition-duration: 0s;
   transition-delay: 0s;
+}
+
+/* 입력창 안의 예시 문장 한 줄 (RollingHint.tsx). 지금 문장이 위로 빠지고 다음 문장이 아래에서 올라온다.
+   자리(translate)와 투명도만 바꾼다. 곡선은 시안 값: 바로 움직이기 시작해서 부드럽게 멈춘다 */
+.home-hint-line {
+  transition:
+    translate var(--hint-roll, 550ms) cubic-bezier(0.3, 0.7, 0.3, 1),
+    opacity var(--hint-roll, 550ms) cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* 움직임 줄이기: 굴러가지 않고 제자리에서 옅어졌다 바뀐다 */
+  .home-hint-line {
+    translate: none !important;
+    transition: opacity var(--hint-fade, 200ms) ease;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
